@@ -22,3 +22,8 @@ app/src/test/resources/**/*.mp3
 app/src/test/resources/**/*.m4a
 app/src/test/resources/**/*.flac
 app/src/test/resources/**/*.s16
+
+# Desktop packaging (ffmpeg is downloaded at build time, not committed)
+desktop/packaging/**/ffmpeg
+desktop/packaging/**/*.gz
+*.dmg

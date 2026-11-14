@@ -1,0 +1,7 @@
+The macOS build of Music Tag Fixer bundles a static ffmpeg 6.1.1 binary
+(darwin-arm64) from https://github.com/eugeneware/ffmpeg-static
+(original macOS builds by Helmut K. C. Tessarek).
+
+ffmpeg is executed as a separate helper process for audio decoding and is
+not linked into the application. The binary's own license is copied next
+to it in the app package as ffmpeg-LICENSE.txt when the .dmg is built.

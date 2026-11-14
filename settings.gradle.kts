@@ -7,3 +7,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "MusicTagFixer"
 include(":app")
+include(":desktop")
