@@ -638,3 +638,13 @@ Sync offset for timed lyrics in Now Playing.
   line stays highlighted. Unsynced lyrics are unchanged (no controls, no offset).
 
 Tests: offset clamp/format, `indexAt` / `seekPosition` with offset, Paparazzi `amoled-offset`.
+
+## 1.36 (versionCode 37)
+
+Song list rows show the track's embedded cover art instead of a star.
+
+- Thumbnails are downsampled and loaded off the main thread, with an in-memory LRU
+  cache keyed by path + last-modified so scrolling stays smooth. Songs with no
+  cover still use the star icon. The thumbnail refreshes after tags or the cover
+  are written.
+

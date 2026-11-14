@@ -604,6 +604,43 @@ fun MainScreen(vm: MainViewModel) {
     }
 }
 
+
+@Composable
+fun SongCoverArt(
+    song: Song,
+    modifier: Modifier = Modifier,
+    override: android.graphics.Bitmap? = null,
+    contentDescription: String? = null,
+) {
+    val ctx = LocalContext.current
+    val revision by CoverThumbs.changes.collectAsState()
+    var image by remember(song.id, song.dateModified, song.sizeBytes, song.path, song.uri, revision, override) {
+        mutableStateOf(override ?: (CoverThumbs.peek(song) as? CoverThumbs.Slot.Image)?.bitmap)
+    }
+    LaunchedEffect(song.id, song.dateModified, song.sizeBytes, song.path, song.uri, revision, override) {
+        if (override != null) {
+            image = override
+            CoverThumbs.putImage(song, override)
+            return@LaunchedEffect
+        }
+        when (val slot = CoverThumbs.peek(song)) {
+            is CoverThumbs.Slot.Image -> { image = slot.bitmap; return@LaunchedEffect }
+            CoverThumbs.Slot.None -> { image = null; return@LaunchedEffect }
+            null -> {}
+        }
+        val loaded = kotlinx.coroutines.withContext(CoverThumbs.io) { CoverThumbs.load(ctx, song) }
+        image = (loaded as? CoverThumbs.Slot.Image)?.bitmap
+    }
+    Box(
+        modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bmp = override ?: image
+        if (bmp != null) Image(bmp.asImageBitmap(), contentDescription, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else Icon(Icons.Default.Star, contentDescription, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+    }
+}
+
 @Composable
 private fun SongRow(song: Song, checked: Boolean, status: SongStatus?, mark: ir.musictag.core.FixMarker?, probable: Boolean, inQueue: Boolean = false,
                     review: Boolean = false, mix: Boolean = false, rejected: Boolean = false, checkIt: Boolean = false,
@@ -614,10 +651,7 @@ private fun SongRow(song: Song, checked: Boolean, status: SongStatus?, mark: ir.
         verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = { onToggle() }, enabled = enabled)
         val thumb = (status as? SongStatus.Done)?.thumb
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer), Alignment.Center) {
-            if (thumb != null) Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            else Icon(Icons.Default.Star, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
+        SongCoverArt(song, Modifier.size(48.dp), override = thumb)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             val done = status as? SongStatus.Done
@@ -1104,11 +1138,12 @@ private fun SongDetailDialog(song: Song, status: SongStatus?, player: TracklistP
                 Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
                     val done = status as? SongStatus.Done
                     val info = done?.info
-                    if (done?.thumb != null) {
-                        Image(done.thumb.asImageBitmap(), null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(180.dp).clip(RoundedCornerShape(12.dp)).align(Alignment.CenterHorizontally))
-                        Spacer(Modifier.height(12.dp))
-                    }
+                    SongCoverArt(
+                        song,
+                        Modifier.size(180.dp).clip(RoundedCornerShape(12.dp)).align(Alignment.CenterHorizontally),
+                        override = done?.thumb,
+                    )
+                    Spacer(Modifier.height(12.dp))
                     Text(info?.title ?: song.title ?: song.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(info?.artist ?: song.artist ?: "", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
@@ -1519,6 +1554,43 @@ private fun TagEditorDialog(vm: MainViewModel, song: Song, onDismiss: () -> Unit
                     }
                 }
             }
+        }
+    }
+}
+
+
+/** Paparazzi / documentation preview of the library list with cover thumbnails. */
+@Composable
+fun LibraryCoverPreview(covers: List<android.graphics.Bitmap?>, titles: List<String>, artists: List<String>) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Music Tag Fixer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f))
+        }
+        HorizontalDivider()
+        covers.forEachIndexed { i, bmp ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = false, onCheckedChange = {})
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (bmp != null) Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    else Icon(Icons.Default.Star, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(titles.getOrElse(i) { "" }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Text(artists.getOrElse(i) { "" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+            HorizontalDivider(Modifier.padding(start = 72.dp))
         }
     }
 }

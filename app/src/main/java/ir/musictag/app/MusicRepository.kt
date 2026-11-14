@@ -134,6 +134,7 @@ object MusicRepository {
             throw e
         }
         rescan(context, song)
+        CoverThumbs.invalidate(song)
         } finally {
             Playback.afterWrite(context, song)
         }

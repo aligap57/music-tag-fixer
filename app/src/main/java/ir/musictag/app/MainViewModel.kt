@@ -808,6 +808,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                             } finally { work.delete(); backup.delete() }
                         }
                         val thumb = info.coverData?.let { AndroidCoverNormalizer.thumbnail(it) }
+                        if (thumb != null) CoverThumbs.putImage(song, thumb)
                         info.coverData = null
                         FixedMarks.markWritten(ctx, song.id, ir.musictag.core.FixMarker.now(version, ir.musictag.core.FixMarker.TYPE_TAG, info.source))
                         ReviewStore.remove(ctx, song.id)

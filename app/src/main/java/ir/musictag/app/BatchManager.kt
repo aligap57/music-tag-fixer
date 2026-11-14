@@ -302,6 +302,7 @@ object BatchManager {
                 work.delete(); backup.delete()
             }
             val thumb = info.coverData?.let { AndroidCoverNormalizer.thumbnail(it) }
+            if (thumb != null) CoverThumbs.putImage(song, thumb)
             info.coverData = null // keep memory low on big batches
             FixedMarks.markWritten(ctx, song.id, ir.musictag.core.FixMarker.now(version, ir.musictag.core.FixMarker.TYPE_TAG, info.source))
             ReviewStore.remove(ctx, song.id) // re-fixed and fitting now: an older proposal is obsolete
