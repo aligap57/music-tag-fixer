@@ -1,0 +1,72 @@
+package ir.musictag.exp
+import ir.musictag.core.*
+import org.junit.Test
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+class RateExp {
+    private val fps by lazy {
+        val sb = ByteBuffer.wrap(File("/workspace/android-id3-app/app/src/test/resources/preview_16k.s16").readBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        val pcm = ShortArray(sb.remaining()).also { sb.get(it) }
+        (0 until 18).map { ShazamSignature.fingerprint(pcm.copyOfRange(it * 10 * 16000, (it * 10 + 10) * 16000)) }
+    }
+    private val c = ShazamClient()
+    private var n = 0
+    private fun send(): Int = try { c.recognize(fps[n++ % fps.size]); 200 } catch (e: ShazamException) { e.code } catch (e: Exception) { -1 }
+
+    @Test fun compare() {
+        val minutes = (System.getenv("RATE_MIN") ?: "6").toDouble()
+        // A: 1.5 behaviour (full scan): 1.2 s pacing, on 429 wait 30 s, 60 s, 2 m ... and retry.
+        if (System.getenv("RATE_SKIP_A") == null) run {
+            val t0 = System.currentTimeMillis(); var ok = 0; var lim = 0; var waitedMs = 0L; var step = 0
+            val backoff = listOf(30_000L, 60_000L, 120_000L, 300_000L)
+            while (System.currentTimeMillis() - t0 < minutes * 60_000) {
+                val code = send()
+                println("RATE A t=${(System.currentTimeMillis() - t0) / 1000}s -> $code")
+                if (code == 200) { ok++; step = 0; Thread.sleep(1200) } else { lim++; val w = backoff[minOf(step++, 3)]; waitedMs += w; Thread.sleep(w) }
+            }
+            val el = (System.currentTimeMillis() - t0) / 60000.0
+            println("RATE SUMMARY A (1.5): ok=$ok 429=$lim in ${"%.1f".format(el)} min = ${"%.2f".format(ok / el)} ok/min, ${waitedMs / 1000}s spent in 429 back-off")
+        }
+        Thread.sleep(40_000)
+        // B: 1.6 limiter with its defaults (5 per 60 s window, learned ceiling 6).
+        fun limiter(label: String, count: Int) {
+            val t0 = System.currentTimeMillis(); var ok = 0; var lim = 0
+            for (i in 0 until count) {
+                ShazamRateLimiter.acquire()
+                val code = send()
+                if (code == 200) { ok++; ShazamRateLimiter.onSuccess() } else if (code == 429) { lim++; ShazamRateLimiter.onRateLimited() }
+                println("RATE $label t=${(System.currentTimeMillis() - t0) / 1000}s #$i -> $code limit=${ShazamRateLimiter.state()}")
+            }
+            val el = (System.currentTimeMillis() - t0) / 60000.0
+            println("RATE SUMMARY $label: ok=$ok 429=$lim in ${"%.1f".format(el)} min = ${"%.2f".format(ok / el)} ok/min, final ${ShazamRateLimiter.state()}")
+        }
+        ShazamRateLimiter.store = null
+        ShazamRateLimiter.reset(null)
+        limiter("B (1.6 defaults, 5 per 21 s)", (System.getenv("RATE_N") ?: "35").toInt())
+        if (System.getenv("RATE_SKIP_C") != null) return
+        Thread.sleep(40_000)
+        // C: cold start with a too-high guess (8/min, nothing learned) -> learns from one 429.
+        ShazamRateLimiter.reset(ShazamRateLimiter.State(5, 20_000, 10_000, 1L))
+        limiter("C (1.6 learning from a too-fast 5 per 20 s)", 30)
+    }
+}
+
+class WindowExp {
+    @Test fun window() {
+        val sb = java.nio.ByteBuffer.wrap(java.io.File("/workspace/android-id3-app/app/src/test/resources/preview_16k.s16").readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        val pcm = ShortArray(sb.remaining()).also { sb.get(it) }
+        val fps = (0 until 18).map { ShazamSignature.fingerprint(pcm.copyOfRange(it * 10 * 16000, (it * 10 + 10) * 16000)) }
+        val c = ShazamClient(); var n = 0
+        fun send(): Int = try { c.recognize(fps[n++ % fps.size]); 200 } catch (e: ShazamException) { e.code } catch (e: Exception) { -1 }
+        Thread.sleep(45_000)
+        for (probe in (System.getenv("PROBES") ?: "33,35,37").split(",").map { it.toLong() * 1000 }) {
+            val t0 = System.currentTimeMillis()
+            val burst = (0 until 5).map { val r = send(); Thread.sleep(1200); r }
+            Thread.sleep(maxOf(0, t0 + probe - System.currentTimeMillis()))
+            val r = send()
+            println("WIN burst=$burst probe at ${(System.currentTimeMillis() - t0) / 1000.0}s -> $r")
+            Thread.sleep(70_000)
+        }
+    }
+}

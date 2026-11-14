@@ -1,0 +1,24 @@
+# Build outputs
+build/
+**/build/
+.gradle/
+.kotlin/
+dist/
+*.apk
+*.aab
+# Local machine config
+local.properties
+# Signing secrets: never commit
+keystore/
+*.jks
+*.keystore
+keystore.properties
+# IDE
+.idea/
+*.iml
+.DS_Store
+# Test audio (kept locally, not published)
+app/src/test/resources/**/*.mp3
+app/src/test/resources/**/*.m4a
+app/src/test/resources/**/*.flac
+app/src/test/resources/**/*.s16

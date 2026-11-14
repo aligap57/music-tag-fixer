@@ -1,0 +1,913 @@
+package ir.musictag.app
+
+import android.app.Application
+import android.app.RecoverableSecurityException
+import android.content.Context
+import android.content.IntentSender
+import android.graphics.Bitmap
+import android.os.Build
+import android.provider.MediaStore
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import ir.musictag.core.Recognizer
+import ir.musictag.core.Tagger
+import ir.musictag.core.TrackInfo
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.UnknownHostException
+
+sealed class SongStatus {
+    data object Queued : SongStatus()
+    data class Working(val stepRes: Int) : SongStatus()
+    /** [tracklist] is set for a full scan (file tags other than comment/lyrics/chapters were kept). */
+    data class Done(val info: TrackInfo, val thumb: Bitmap?, val tracklist: ir.musictag.core.FullScan.Result? = null,
+                    val partialNetwork: String? = null) : SongStatus()
+    data class NotFound(val samples: Int = 0, val quietSkipped: Int = 0) : SongStatus()
+    /** [messageRes] is a localized message; [detail] is a raw technical message. */
+    /** [network] = name of the service that could not be reached (network error, not "no match"). */
+    data class Failed(val messageRes: Int?, val detail: String? = null, val network: String? = null) : SongStatus()
+    /** Not written: the result did not fit the file name / tags (see [ReviewStore]). */
+    data class NeedsReview(val reason: String) : SongStatus()
+    /** Long file (>= 12 min, no full scan) with no Shazam match in 2 samples: probably a podcast or DJ mix. */
+    data class ProbablyMix(val samples: Int = 0) : SongStatus()
+    /** File longer than 15 minutes, full scan off: skipped for the user to review ("Check it"). */
+    data object CheckIt : SongStatus()
+}
+
+/** A message resolved in the UI so it follows the current language. */
+data class UiMessage(val res: Int, val args: List<Any> = emptyList())
+
+/** Pending LRCLIB (or local) synced-lyrics preview, shown as a top-level dialog. */
+data class LrcPreview(val song: Song, val lrc: String)
+
+/** Preview of translated (or translation-stripped) lyrics, saved with the pinned "Save to file" button. */
+data class TranslationPreview(val song: Song, val text: String, val titleRes: Int, val savedMsg: Int, val captionRes: Int? = null)
+
+enum class ThemeMode { AUTO, LIGHT, DARK }
+
+class Settings(context: Context) {
+    var theme: ThemeMode
+        get() = runCatching { ThemeMode.valueOf(prefs.getString("theme", "AUTO")!!) }.getOrDefault(ThemeMode.AUTO)
+        set(v) { prefs.edit().putString("theme", v.name).apply() }
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    var writeLyrics: Boolean
+        get() = prefs.getBoolean("lyrics", true)
+        set(v) { prefs.edit().putBoolean("lyrics", v).apply() }
+    /** Shazam speed: Manual pacing (null = Automatic). */
+    var shazamManual: ir.musictag.core.ShazamRateLimiter.Manual?
+        get() = if (!prefs.getBoolean("shazam_manual", false)) null else ir.musictag.core.ShazamRateLimiter.Manual(
+            prefs.getInt("shazam_manual_burst", ir.musictag.core.ShazamRateLimiter.DEFAULT_BURST),
+            prefs.getLong("shazam_manual_window_ms", ir.musictag.core.ShazamRateLimiter.DEFAULT_WINDOW_MS),
+            prefs.getLong("shazam_manual_gap_ms", ir.musictag.core.ShazamRateLimiter.MIN_GAP_MS)).clamped()
+        set(v) {
+            val e = prefs.edit().putBoolean("shazam_manual", v != null)
+            v?.clamped()?.let { e.putInt("shazam_manual_burst", it.burst).putLong("shazam_manual_window_ms", it.windowMs).putLong("shazam_manual_gap_ms", it.minGapMs) }
+            e.apply()
+        }
+    /** Last manual values (kept while Automatic is selected). */
+    fun shazamManualValues() = ir.musictag.core.ShazamRateLimiter.Manual(
+        prefs.getInt("shazam_manual_burst", ir.musictag.core.ShazamRateLimiter.DEFAULT_BURST),
+        prefs.getLong("shazam_manual_window_ms", ir.musictag.core.ShazamRateLimiter.DEFAULT_WINDOW_MS),
+        prefs.getLong("shazam_manual_gap_ms", ir.musictag.core.ShazamRateLimiter.MIN_GAP_MS)).clamped()
+    fun saveManualValues(v: ir.musictag.core.ShazamRateLimiter.Manual) {
+        prefs.edit().putInt("shazam_manual_burst", v.burst).putLong("shazam_manual_window_ms", v.windowMs).putLong("shazam_manual_gap_ms", v.minGapMs).apply()
+    }
+    fun keys() = ir.musictag.core.ServiceKeys(
+        prefs.getString("acoustid", "")!!, prefs.getString("audd", "")!!,
+        prefs.getString("acr_host", "")!!, prefs.getString("acr_key", "")!!, prefs.getString("acr_secret", "")!!)
+    fun saveKeys(k: ir.musictag.core.ServiceKeys) {
+        prefs.edit().putString("acoustid", k.acoustIdKey.trim()).putString("audd", k.auddToken.trim())
+            .putString("acr_host", k.acrHost.trim()).putString("acr_key", k.acrAccessKey.trim())
+            .putString("acr_secret", k.acrSecret.trim()).apply()
+    }
+    var fullScanLong: Boolean
+        get() = prefs.getBoolean("full_scan_long", false)
+        set(v) { prefs.edit().putBoolean("full_scan_long", v).apply() }
+    var showSounds: Boolean
+        get() = prefs.getBoolean("show_sounds", false)
+        set(v) { prefs.edit().putBoolean("show_sounds", v).apply() }
+    var alwaysNotify: Boolean
+        get() = prefs.getBoolean("always_notify", false)
+        set(v) { prefs.edit().putBoolean("always_notify", v).apply() }
+    /** Request the display's highest refresh rate while Now Playing is open. Default on. */
+    var highRefresh: Boolean
+        get() = prefs.getBoolean("player_high_refresh", true)
+        set(v) { prefs.edit().putBoolean("player_high_refresh", v).apply() }
+    /** Now Playing original (English) lyrics size in sp. Persian is scaled from this. */
+    var lyricsFontSp: Int
+        get() = ir.musictag.core.NowPlayingLayout.clampOriginalSp(
+            prefs.getInt("player_lyrics_font_sp", ir.musictag.core.NowPlayingLayout.ORIGINAL_SP))
+        set(v) { prefs.edit().putInt("player_lyrics_font_sp", ir.musictag.core.NowPlayingLayout.clampOriginalSp(v)).apply() }
+    /** Global Now Playing lyrics sync offset, in ms. Positive = lyrics appear earlier. */
+    var lyricsOffsetMs: Int
+        get() = ir.musictag.core.NowPlayingLayout.clampOffsetMs(prefs.getInt("player_lyrics_offset_ms", 0))
+        set(v) { prefs.edit().putInt("player_lyrics_offset_ms", ir.musictag.core.NowPlayingLayout.clampOffsetMs(v)).apply() }
+    var lrcInLyricsField: Boolean
+        get() = prefs.getBoolean("lrc_in_field", false)
+        set(v) { prefs.edit().putBoolean("lrc_in_field", v).apply() }
+    /** How a line-by-line translation is stored in LRC / SYLT. Default: untimed line under the original. */
+    var translateLayout: ir.musictag.core.TranslationLayout
+        get() = ir.musictag.core.TranslationLayout.fromPref(prefs.getString("lyrics_translate_layout", null))
+        set(v) { prefs.edit().putString("lyrics_translate_layout", v.pref).apply() }
+    /**
+     * Max real Shazam requests per song (1–7). null = Auto: current behavior (up to about 7 samples).
+     */
+    var shazamMaxSamples: Int?
+        get() = prefs.getInt("shazam_max_samples", 0).takeIf { it in ir.musictag.core.ShazamSampler.MAX_SAMPLES_MIN..ir.musictag.core.ShazamSampler.MAX_SAMPLES_MAX }
+        set(v) { prefs.edit().putInt("shazam_max_samples", v?.coerceIn(ir.musictag.core.ShazamSampler.MAX_SAMPLES_MIN, ir.musictag.core.ShazamSampler.MAX_SAMPLES_MAX) ?: 0).apply() }
+}
+
+class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateHandle) : AndroidViewModel(app) {
+    /** Search, filter, selection, scroll and open dialogs: survive rotation and process death. */
+    val browse = BrowseState(savedState)
+    val player = TracklistPlayer()
+    override fun onCleared() { player.release() }
+    val settings = Settings(app)
+    val writeLyrics = mutableStateOf(settings.writeLyrics)
+    val lrcInField = mutableStateOf(settings.lrcInLyricsField)
+    val translateLayout = mutableStateOf(settings.translateLayout)
+    val alwaysNotify = mutableStateOf(settings.alwaysNotify)
+    val highRefresh = mutableStateOf(settings.highRefresh)
+    val lyricsFontSp = mutableStateOf(settings.lyricsFontSp)
+    val lyricsOffsetMs = mutableStateOf(settings.lyricsOffsetMs)
+    val showSounds = mutableStateOf(settings.showSounds)
+    val fullScanLong = mutableStateOf(settings.fullScanLong)
+    fun setFullScanLong(v: Boolean) { fullScanLong.value = v; settings.fullScanLong = v }
+    /** Full scan (tracklist) of one long file: mixes, podcasts, radio shows. */
+    fun fullScan(song: Song) { fix(listOf(song), fullScan = true) }
+    fun fullScanAll(songs: List<Song>) { if (songs.isNotEmpty()) fix(songs, fullScan = true) }
+    fun setShowSounds(v: Boolean) { showSounds.value = v; settings.showSounds = v; browse.clearSelection(); reload() }
+    fun setAlwaysNotify(v: Boolean) {
+        alwaysNotify.value = v; settings.alwaysNotify = v
+        if (v && Build.VERSION.SDK_INT >= 33) askNotifications.value = true
+        Notifications.refreshIdle(getApplication())
+    }
+    fun setHighRefresh(v: Boolean) { highRefresh.value = v; settings.highRefresh = v }
+    fun setLyricsFontSp(v: Int) {
+        val next = ir.musictag.core.NowPlayingLayout.clampOriginalSp(v)
+        lyricsFontSp.value = next
+        settings.lyricsFontSp = next
+    }
+    fun shrinkLyricsFont() = setLyricsFontSp(ir.musictag.core.NowPlayingLayout.shrinkFont(lyricsFontSp.value))
+    fun growLyricsFont() = setLyricsFontSp(ir.musictag.core.NowPlayingLayout.growFont(lyricsFontSp.value))
+    fun setLyricsOffsetMs(v: Int) {
+        val next = ir.musictag.core.NowPlayingLayout.clampOffsetMs(v)
+        lyricsOffsetMs.value = next
+        settings.lyricsOffsetMs = next
+    }
+    fun nudgeLyricsOffsetDown() = setLyricsOffsetMs(ir.musictag.core.NowPlayingLayout.nudgeOffsetDown(lyricsOffsetMs.value))
+    fun nudgeLyricsOffsetUp() = setLyricsOffsetMs(ir.musictag.core.NowPlayingLayout.nudgeOffsetUp(lyricsOffsetMs.value))
+    fun resetLyricsOffset() = setLyricsOffsetMs(0)
+    /** Set by the idle notification's "Fix all" action; run once the song list is loaded. */
+    private var fixMissingRequested = false
+    fun requestFixMissing() { fixMissingRequested = true; maybeFixMissing() }
+    private fun maybeFixMissing() {
+        if (!fixMissingRequested || loading.value) return
+        if (songs.value.isEmpty()) { reload(); if (loading.value) return }
+        fixMissingRequested = false
+        if (running.value) return
+        val missing = songs.value.filter { it.missingInfo && !FixedMarks.isFixed(it.id) && !RejectedMarks.has(it) && !CheckItMarks.has(it) }
+        if (missing.isEmpty()) message.value = UiMessage(R.string.msg_nothing_missing) else fix(missing)
+    }
+    val theme = mutableStateOf(settings.theme)
+    val keys = mutableStateOf(settings.keys())
+    fun setKeys(k: ir.musictag.core.ServiceKeys) { keys.value = k; settings.saveKeys(k) }
+
+    val songs = mutableStateOf<List<Song>>(emptyList())
+    val loading = mutableStateOf(false)
+    val status get() = BatchManager.status
+    val running get() = BatchManager.running
+    val progress get() = BatchManager.progress
+    val currentName get() = BatchManager.currentName
+    val summary get() = BatchManager.lastSummary
+    val message = mutableStateOf<UiMessage?>(null)
+    /** Set when the Activity should ask for POST_NOTIFICATIONS (Android 13+) before a batch. */
+    val askNotifications = mutableStateOf(false)
+
+    /** Set by the ViewModel, launched by the Activity; the Activity completes [permissionResult]. */
+    val permissionRequest = mutableStateOf<IntentSender?>(null)
+    /** True once the Activity has shown [permissionRequest]; stops a recreated Activity from showing it twice. */
+    var permissionLaunched = false
+    private var permissionResult: CompletableDeferred<Boolean>? = null
+    private var preparing = false
+
+    init {
+        ReviewStore.load(getApplication())
+        MixMarks.load(getApplication())
+        RejectedMarks.load(getApplication())
+        CheckItMarks.load(getApplication())
+        ir.musictag.core.ShazamSampler.maxSamplesPerSong = settings.shazamMaxSamples
+        // Refresh the list when a batch (possibly started before the app was reopened) finishes.
+        viewModelScope.launch {
+            var wasRunning = BatchManager.running.value
+            snapshotFlow { BatchManager.running.value }.collect { r ->
+                // Selection is not cleared here any more: the user may have selected songs during the batch.
+                if (wasRunning && !r) reload()
+                wasRunning = r
+            }
+        }
+    }
+
+    fun setWriteLyrics(v: Boolean) { writeLyrics.value = v; settings.writeLyrics = v }
+    fun setLrcInField(v: Boolean) { lrcInField.value = v; settings.lrcInLyricsField = v }
+    fun setTranslateLayout(v: ir.musictag.core.TranslationLayout) { translateLayout.value = v; settings.translateLayout = v }
+    fun setTheme(v: ThemeMode) { theme.value = v; settings.theme = v; applyNightMode(v) }
+
+    fun reload() {
+        loading.value = true
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) {
+                try { MusicRepository.load(getApplication()) } catch (e: Exception) { emptyList() }
+            }
+            songs.value = list
+            loading.value = false
+            if (list.isNotEmpty()) browse.retainSelection(list.mapTo(HashSet()) { it.id })
+            // Already-fixed markers: cache first, then read the files' tags in the background.
+            withContext(Dispatchers.IO) { runCatching { FixedMarks.refresh(getApplication(), list) } }
+            // Trace scan results (cached; probable = only a badge until confirmed).
+            withContext(Dispatchers.IO) { runCatching { LegacyMarks.refresh(getApplication(), list) } }
+            if (list.isNotEmpty()) {
+                ReviewStore.prune(getApplication(), list)
+                MixMarks.prune(getApplication(), list)
+                RejectedMarks.prune(getApplication(), list)
+                CheckItMarks.prune(getApplication(), list)
+                // >15 min files already marked "probably mix" by an older version: show them under Check it.
+                val ctx = getApplication<Application>()
+                for (s in list) {
+                    if (s.durationMs > ir.musictag.core.LongFilePolicy.CHECK_IT_AFTER_MS && MixMarks.has(s.id) && !FixedMarks.isFixed(s.id)) {
+                        CheckItMarks.mark(ctx, s); MixMarks.clear(ctx, s.id)
+                    }
+                }
+            }
+            if (fixMissingRequested) { if (list.isEmpty()) fixMissingRequested = false else maybeFixMissing() }
+        }
+    }
+
+    fun onPermissionResult(granted: Boolean) {
+        permissionRequest.value = null
+        permissionLaunched = false
+        permissionResult?.complete(granted)
+    }
+
+    private suspend fun askPermission(sender: IntentSender): Boolean {
+        val d = CompletableDeferred<Boolean>()
+        permissionResult = d
+        permissionRequest.value = sender
+        return d.await()
+    }
+
+    fun stop() { BatchManager.stop(); LyricsConvertManager.stop(); LyricsTranslateManager.stop() }
+
+    fun convertLyricsBulk(songs: List<Song>, mode: LyricsConvertManager.Mode) {
+        val targets = songs.distinctBy { it.id }
+        if (targets.isEmpty()) return
+        if (backgroundJobRunning()) {
+            message.value = UiMessage(R.string.msg_lyrics_convert_busy)
+            return
+        }
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            if (!ensureWriteConsent(targets)) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+            LyricsConvertManager.pending = targets
+            LyricsConvertManager.pendingMode = mode
+            LyricsConvertManager.lrcInField = settings.lrcInLyricsField
+            LyricsConvertManager.lastSummary.value = null
+            LyricsTranslateManager.lastSummary.value = null
+            message.value = null
+            BatchService.start(ctx)
+        }
+    }
+
+    fun stopLyricsConvert() { LyricsConvertManager.stop() }
+
+    fun backgroundJobRunning() =
+        BatchManager.running.value || LyricsConvertManager.running.value || LyricsTranslateManager.running.value
+
+    fun translateLyricsBulk(songs: List<Song>, mode: LyricsTranslateManager.Mode) {
+        val targets = songs.distinctBy { it.id }
+        if (targets.isEmpty()) return
+        if (backgroundJobRunning()) {
+            message.value = UiMessage(R.string.msg_lyrics_convert_busy)
+            return
+        }
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            if (!ensureWriteConsent(targets)) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+            LyricsTranslateManager.pending = targets
+            LyricsTranslateManager.pendingMode = mode
+            LyricsTranslateManager.pendingLayout = settings.translateLayout
+            LyricsTranslateManager.lrcInField = settings.lrcInLyricsField
+            LyricsTranslateManager.lastSummary.value = null
+            LyricsConvertManager.lastSummary.value = null
+            message.value = null
+            BatchService.start(ctx)
+        }
+    }
+
+    fun stopLyricsTranslate() { LyricsTranslateManager.stop() }
+
+    /** Current learned Shazam rate (requests/min), for Settings. */
+    val shazamRate = mutableStateOf(0.0)
+    /** Settings → Shazam speed: Manual on/off and the values shown in the editor. */
+    val shazamManualOn = mutableStateOf(settings.shazamManual != null)
+    val shazamManualValues = mutableStateOf(settings.shazamManualValues())
+    /** null = Auto (current sampling). 1–7 = cap on real Shazam requests per song. */
+    val shazamMaxSamples = mutableStateOf(settings.shazamMaxSamples)
+    fun setShazamMaxSamples(v: Int?) {
+        val n = v?.coerceIn(ir.musictag.core.ShazamSampler.MAX_SAMPLES_MIN, ir.musictag.core.ShazamSampler.MAX_SAMPLES_MAX)
+        shazamMaxSamples.value = n
+        settings.shazamMaxSamples = n
+        ir.musictag.core.ShazamSampler.maxSamplesPerSong = n
+    }
+    fun refreshShazamRate() {
+        viewModelScope.launch(Dispatchers.IO) {
+            RateLimitStore.install(getApplication())
+            shazamRate.value = ir.musictag.core.ShazamRateLimiter.effectivePerMinute()
+        }
+    }
+    /** Automatic (null) or Manual with [values]; applied to the running limiter immediately. */
+    fun setShazamPacing(manualOn: Boolean, values: ir.musictag.core.ShazamRateLimiter.Manual = shazamManualValues.value) {
+        val v = values.clamped()
+        shazamManualOn.value = manualOn; shazamManualValues.value = v
+        settings.saveManualValues(v)
+        settings.shazamManual = if (manualOn) v else null
+        viewModelScope.launch(Dispatchers.IO) {
+            RateLimitStore.install(getApplication())
+            shazamRate.value = ir.musictag.core.ShazamRateLimiter.effectivePerMinute()
+        }
+    }
+    /** Settings debug line: Shazam requests sent / refused (429) in the last 10 min. */
+    val shazamStats = mutableStateOf(0 to 0)
+    fun refreshShazamStats() { shazamStats.value = ir.musictag.core.ShazamRateLimiter.stats() }
+    fun resetShazamSpeed() {
+        viewModelScope.launch(Dispatchers.IO) {
+            RateLimitStore.install(getApplication())
+            ir.musictag.core.ShazamRateLimiter.resetToDefaults()
+            // Manual mode stays selected, with the default values (5 per 34 s, 1.2 s gap).
+            if (shazamManualOn.value) setShazamPacing(true, ir.musictag.core.ShazamRateLimiter.Manual())
+            shazamRate.value = ir.musictag.core.ShazamRateLimiter.effectivePerMinute()
+            message.value = UiMessage(R.string.msg_shazam_reset)
+        }
+    }
+    val paused get() = BatchManager.paused
+    val queue get() = BatchManager.queue
+    fun pause() { BatchManager.pause() }
+    fun resume() { BatchManager.resume() }
+    fun removeFromQueue(id: Long) { BatchManager.removeFromQueue(id); Notifications.repostProgress(getApplication()) }
+    fun clearQueue() { BatchManager.clearWaiting(); Notifications.repostProgress(getApplication()) }
+    val runSongs get() = BatchManager.runSongs
+    val runIndex get() = BatchManager.runIndex
+
+    // ---- Playlists (read-only) ----
+    val playlists = mutableStateOf<List<PlaylistView>>(emptyList())
+    val playlistsLoading = mutableStateOf(false)
+    private var playlistsLoadedFor: List<Song>? = null
+    fun loadPlaylists(force: Boolean = false) {
+        if (playlistsLoading.value || (!force && playlistsLoadedFor === songs.value)) return
+        val list = songs.value
+        playlistsLoading.value = true
+        viewModelScope.launch {
+            try {
+                playlists.value = withContext(Dispatchers.IO) { runCatching { PlaylistRepository.load(getApplication(), list) }.getOrDefault(emptyList()) }
+                playlistsLoadedFor = list
+            } finally { playlistsLoading.value = false }
+        }
+    }
+
+    /**
+     * Appends [targets] to the running batch (write consent first on Android 11+). If the batch ended in the
+     * meantime, they start a new batch.
+     */
+    fun addToQueue(targets: List<Song>, fullScan: Boolean = false, anyway: Boolean = false) {
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            if (!ensureWriteConsent(targets)) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+            val added = BatchManager.enqueue(targets, fullScan, anyway)
+            if (added < 0) {
+                // Batch finished while we asked for consent: wait for it to wind down, then start a new one.
+                snapshotFlow { BatchManager.running.value }.first { !it }
+                fix(targets, fullScan, anyway)
+                return@launch
+            }
+            browse.deselect(targets.map { it.id })
+            message.value = UiMessage(R.string.msg_queued, listOf(added, targets.size - added))
+            Notifications.repostProgress(getApplication())
+        }
+    }
+
+    // ---- Trace scan: songs fixed by 1.0–1.5 (no marker) ----
+    val traceRunning = mutableStateOf(false)
+    val traceProgress = mutableStateOf(0 to 0)
+    val legacyBusy = mutableStateOf(false)
+    private var traceJob: Job? = null
+
+    /** Local scan (tags only, no network); opens the results when done. */
+    fun traceScan() {
+        if (traceRunning.value || running.value) return
+        traceRunning.value = true
+        message.value = null
+        traceJob = viewModelScope.launch {
+            try {
+                val ctx = getApplication<Application>()
+                val list = songs.value
+                val n = withContext(Dispatchers.IO) {
+                    LegacyMarks.scan(ctx, list, { d, t -> traceProgress.value = d to t }, { !isActive })
+                }
+                message.value = UiMessage(R.string.msg_trace_done, listOf(n))
+                browse.setTraceOpen(true)
+            } finally {
+                traceRunning.value = false
+            }
+        }
+    }
+
+    fun stopTrace() { traceJob?.cancel() }
+
+    fun dismissLegacy(song: Song) { LegacyMarks.dismiss(getApplication(), song) }
+
+    /** Writes the legacy-detected marker into [targets] (write consent first, like a batch). */
+    fun confirmLegacy(targets: List<Song>) {
+        if (targets.isEmpty() || legacyBusy.value || running.value) return
+        legacyBusy.value = true
+        viewModelScope.launch {
+            try {
+                val ctx = getApplication<Application>()
+                if (!ensureWriteConsent(targets)) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+                var ok = 0; var failed = 0
+                withContext(Dispatchers.IO) {
+                    for (s in targets) {
+                        try { LegacyMarks.confirm(ctx, s); ok++ } catch (e: Exception) {
+                            android.util.Log.w("MusicTagFixer", "legacy marker ${s.displayName}: $e"); failed++
+                        }
+                    }
+                }
+                message.value = UiMessage(R.string.msg_legacy_confirmed, listOf(ok, failed))
+            } finally {
+                legacyBusy.value = false
+            }
+        }
+    }
+
+    // ---------- Manual lyrics editor ----------
+
+    val lyricsBusy = mutableStateOf(false)
+    /** Open "Save to file" preview for fetched (or pasted) LRC; shown outside the song dialog so it is clickable. */
+    val lrcPreview = mutableStateOf<LrcPreview?>(null)
+    val translationPreview = mutableStateOf<TranslationPreview?>(null)
+    /** Bumped after each lyrics save, so an open song view reloads the file's lyrics. */
+    val lyricsVersion = mutableStateOf(0)
+    /** Songs whose lyrics were edited by hand in this session (the song view then shows the file's text only). */
+    val lyricsEditedIds = androidx.compose.runtime.mutableStateListOf<Long>()
+
+    /** Lyrics state of [song] (read from a private copy). */
+    suspend fun loadLyricsState(song: Song): ir.musictag.core.Tagger.LyricsState = withContext(Dispatchers.IO) {
+        runCatching {
+            val copy = MusicRepository.copyToCache(getApplication(), song, "lyrics")
+            try { ir.musictag.core.Tagger.readLyricsState(copy) } finally { copy.delete() }
+        }.getOrDefault(ir.musictag.core.Tagger.LyricsState())
+    }
+
+    /** Plain lyrics for the song view, "" if none. */
+    suspend fun loadLyrics(song: Song): String = loadLyricsState(song).plain.replace("\r\n", "\n")
+
+    /** Editor text: LRC when the file already has synced lyrics, otherwise the plain field. */
+    suspend fun loadLyricsForEditor(song: Song): String = loadLyricsState(song).editorText.replace("\r\n", "\n")
+
+    private fun lrcInFieldFor(song: Song, text: String): Boolean =
+        settings.lrcInLyricsField || (song.extension != "mp3" && ir.musictag.core.Lyrics.isLrc(text))
+
+    private suspend fun writeLyricsFile(song: Song, text: String?, lrcInField: Boolean) {
+        val ctx = getApplication<Application>()
+        val backup = MusicRepository.copyToCache(ctx, song, "backup")
+        val work = File(backup.parentFile, "work.${song.extension}")
+        try {
+            backup.copyTo(work, overwrite = true)
+            ir.musictag.core.Tagger.writeLyricsOnly(work, text, lrcInField)
+            withContext(kotlinx.coroutines.NonCancellable) { MusicRepository.writeBack(ctx, song, work, backup) }
+        } finally { work.delete(); backup.delete() }
+    }
+
+    private fun afterLyricsWrite(song: Song, msg: Int) {
+        if (song.id !in lyricsEditedIds) lyricsEditedIds.add(song.id)
+        lyricsVersion.value++
+        message.value = UiMessage(msg)
+    }
+
+    /** Writes only the lyrics (blank = remove), after write consent; other tags and the marker stay. */
+    fun saveLyrics(song: Song, text: String, onDone: (Boolean) -> Unit) {
+        if (lyricsBusy.value) return
+        lyricsBusy.value = true
+        viewModelScope.launch {
+            var ok = false
+            try {
+                val ctx = getApplication<Application>()
+                if (!ensureWriteConsent(listOf(song))) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+                withContext(Dispatchers.IO) { writeLyricsFile(song, text, lrcInFieldFor(song, text)) }
+                ok = true
+                afterLyricsWrite(song, if (text.isBlank()) R.string.msg_lyrics_removed else R.string.msg_lyrics_saved)
+            } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
+                android.util.Log.w("MusicTagFixer", "lyrics save ${song.displayName}: $e")
+                message.value = UiMessage(R.string.msg_lyrics_failed)
+            } finally {
+                lyricsBusy.value = false
+                onDone(ok)
+            }
+        }
+    }
+
+    /** Strips timestamps / SYLT and writes plain lyrics. No network. */
+    fun convertLyricsToPlain(song: Song, textOverride: String? = null, onDone: (Boolean) -> Unit) {
+        if (lyricsBusy.value) return
+        lyricsBusy.value = true
+        viewModelScope.launch {
+            var ok = false
+            try {
+                val ctx = getApplication<Application>()
+                if (!ensureWriteConsent(listOf(song))) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+                withContext(Dispatchers.IO) {
+                    val plain = if (!textOverride.isNullOrBlank()) ir.musictag.core.Lyrics.toPlainLyrics(textOverride)
+                    else {
+                        val copy = MusicRepository.copyToCache(ctx, song, "lyrics")
+                        try { ir.musictag.core.Tagger.readLyricsState(copy).plain } finally { copy.delete() }
+                    }
+                    writeLyricsFile(song, plain, lrcInField = false)
+                }
+                ok = true
+                afterLyricsWrite(song, R.string.msg_lyrics_converted_plain)
+            } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
+                android.util.Log.w("MusicTagFixer", "lyrics to plain ${song.displayName}: $e")
+                message.value = UiMessage(R.string.msg_lyrics_failed)
+            } finally {
+                lyricsBusy.value = false
+                onDone(ok)
+            }
+        }
+    }
+
+    private fun lyricsSearchInfo(song: Song, fields: ir.musictag.core.Tagger.TextFields): ir.musictag.core.TrackInfo {
+        val title = fields.title?.takeIf { it.isNotBlank() }
+            ?: song.title?.takeIf { it.isNotBlank() && it != song.displayName.substringBeforeLast('.') }
+        val artist = fields.artist?.takeIf { it.isNotBlank() && it != "<unknown>" }
+            ?: song.artist?.takeIf { it.isNotBlank() && it != "<unknown>" }
+        val (fa, ft) = ir.musictag.core.FileNameParser.parse(song.displayName)
+        return ir.musictag.core.TrackInfo(
+            title = title ?: ft.takeIf { ir.musictag.core.MatchCheck.meaningful(it) },
+            artist = artist ?: fa?.takeIf { ir.musictag.core.MatchCheck.meaningful(it) },
+            album = fields.album ?: song.album,
+            durationSec = if (song.durationMs > 0) (song.durationMs / 1000).toInt() else null,
+        )
+    }
+
+    /**
+     * Fetches synced lyrics from LRCLIB only (no Shazam, no audio). Null [ir.musictag.core.Lyrics.SyncedFetch]
+     * is not used; [NeedTags] is reported via [SyncedFetch.NotFound] after the UI checks tags.
+     */
+    suspend fun fetchSyncedLyrics(song: Song): Pair<ir.musictag.core.Lyrics.SyncedFetch, Boolean> = withContext(Dispatchers.IO) {
+        val copy = MusicRepository.copyToCache(getApplication(), song, "lyrics")
+        try {
+            val fields = ir.musictag.core.Tagger.readTextFields(copy)
+            val info = lyricsSearchInfo(song, fields)
+            val missing = info.title.isNullOrBlank() || info.artist.isNullOrBlank()
+            if (missing) return@withContext ir.musictag.core.Lyrics.SyncedFetch.NotFound to true
+            ir.musictag.core.Lyrics.fetchSyncedLyrics(info, song.displayName) to false
+        } finally { copy.delete() }
+    }
+
+    /** Writes synced / LRC lyrics (from LRCLIB or an LRC field already in the file). */
+    fun writeSyncedLyrics(song: Song, lrc: String, onDone: (Boolean) -> Unit) {
+        writeLyricsText(song, lrc, R.string.msg_lyrics_converted_lrc, onDone)
+    }
+
+    /** Writes the previewed (or converted) lyrics text after one write-consent request. */
+    fun writeLyricsText(song: Song, text: String, successMsg: Int, onDone: (Boolean) -> Unit) {
+        if (lyricsBusy.value) return
+        lyricsBusy.value = true
+        viewModelScope.launch {
+            var ok = false
+            try {
+                val ctx = getApplication<Application>()
+                if (!ensureWriteConsent(listOf(song))) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+                withContext(Dispatchers.IO) { writeLyricsFile(song, text, lrcInFieldFor(song, text)) }
+                ok = true
+                afterLyricsWrite(song, successMsg)
+                lrcPreview.value = null
+                translationPreview.value = null
+            } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
+                android.util.Log.w("MusicTagFixer", "lyrics write ${song.displayName}: $e")
+                message.value = UiMessage(R.string.msg_lyrics_failed)
+            } finally {
+                lyricsBusy.value = false
+                onDone(ok)
+            }
+        }
+    }
+
+    /** Fetches a line-by-line Persian translation and opens the save preview. No audio / Shazam. */
+    fun previewTranslation(song: Song, textOverride: String? = null) {
+        if (lyricsBusy.value) return
+        if (backgroundJobRunning()) { message.value = UiMessage(R.string.msg_lyrics_convert_busy); return }
+        lyricsBusy.value = true
+        viewModelScope.launch {
+            try {
+                val text = textOverride?.takeIf { it.isNotBlank() }
+                    ?: withContext(Dispatchers.IO) { loadLyricsForEditor(song) }
+                if (text.isBlank()) { message.value = UiMessage(R.string.msg_translate_no_lyrics); return@launch }
+                if (ir.musictag.core.LyricsTranslate.hasTranslation(text)) {
+                    message.value = UiMessage(R.string.msg_translate_already); return@launch
+                }
+                val lines = ir.musictag.core.LyricsTranslate.linesToTranslate(text)
+                if (lines.isEmpty()) { message.value = UiMessage(R.string.msg_translate_nothing); return@launch }
+                val result = withContext(Dispatchers.IO) {
+                    ir.musictag.core.blockingCancellable { ir.musictag.core.Translator.translate(lines) }
+                }
+                when (result) {
+                    is ir.musictag.core.Translator.Result.Ok -> {
+                        val layout = settings.translateLayout
+                        val out = ir.musictag.core.LyricsTranslate.apply(text, result.map, layout)
+                        if (out == text) message.value = UiMessage(R.string.msg_translate_nothing)
+                        else translationPreview.value = TranslationPreview(
+                            song, out, R.string.translate_preview_title, R.string.msg_translate_saved,
+                            captionRes = layoutCaption(layout),
+                        )
+                    }
+                    ir.musictag.core.Translator.Result.NetworkError -> message.value = UiMessage(R.string.msg_translate_network)
+                    ir.musictag.core.Translator.Result.RateLimited -> message.value = UiMessage(R.string.msg_translate_limited)
+                    ir.musictag.core.Translator.Result.Blocked -> message.value = UiMessage(R.string.msg_translate_blocked)
+                    ir.musictag.core.Translator.Result.Failed -> message.value = UiMessage(R.string.msg_translate_failed)
+                }
+            } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
+                android.util.Log.w("MusicTagFixer", "translate ${song.displayName}: $e")
+                message.value = UiMessage(R.string.msg_translate_failed)
+            } finally {
+                lyricsBusy.value = false
+            }
+        }
+    }
+
+    /** Opens a preview of the lyrics with line-by-line translations removed. */
+
+    private fun layoutCaption(layout: ir.musictag.core.TranslationLayout) = when (layout) {
+        ir.musictag.core.TranslationLayout.CONTINUATION -> R.string.tr_layout_continuation
+        ir.musictag.core.TranslationLayout.INLINE -> R.string.tr_layout_inline
+        ir.musictag.core.TranslationLayout.DUPLICATE_STAMP -> R.string.tr_layout_duplicate
+    }
+
+    /** Rebuilds existing translations in the current layout (no network) and opens the save preview. */
+    fun previewRelayout(song: Song, textOverride: String? = null) {
+        if (lyricsBusy.value) return
+        if (backgroundJobRunning()) { message.value = UiMessage(R.string.msg_lyrics_convert_busy); return }
+        lyricsBusy.value = true
+        viewModelScope.launch {
+            try {
+                val text = textOverride?.takeIf { it.isNotBlank() }
+                    ?: withContext(Dispatchers.IO) { loadLyricsForEditor(song) }
+                if (!ir.musictag.core.LyricsTranslate.hasTranslation(text)) {
+                    message.value = UiMessage(R.string.msg_relayout_none); return@launch
+                }
+                val layout = settings.translateLayout
+                val out = ir.musictag.core.LyricsTranslate.relayout(text, layout)
+                if (out == text) { message.value = UiMessage(R.string.msg_relayout_already); return@launch }
+                translationPreview.value = TranslationPreview(
+                    song, out, R.string.relayout_preview_title, R.string.msg_relayout_saved,
+                    captionRes = layoutCaption(layout),
+                )
+            } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
+                android.util.Log.w("MusicTagFixer", "relayout ${song.displayName}: $e")
+                message.value = UiMessage(R.string.msg_lyrics_failed)
+            } finally {
+                lyricsBusy.value = false
+            }
+        }
+    }
+
+    fun previewRemoveTranslation(song: Song, textOverride: String? = null) {
+        if (lyricsBusy.value) return
+        if (backgroundJobRunning()) { message.value = UiMessage(R.string.msg_lyrics_convert_busy); return }
+        lyricsBusy.value = true
+        viewModelScope.launch {
+            try {
+                val text = textOverride?.takeIf { it.isNotBlank() }
+                    ?: withContext(Dispatchers.IO) { loadLyricsForEditor(song) }
+                if (!ir.musictag.core.LyricsTranslate.hasTranslation(text)) {
+                    message.value = UiMessage(R.string.msg_translate_nothing); return@launch
+                }
+                val out = ir.musictag.core.LyricsTranslate.remove(text)
+                if (out == text) { message.value = UiMessage(R.string.msg_translate_nothing); return@launch }
+                translationPreview.value = TranslationPreview(
+                    song, out, R.string.remove_preview_title, R.string.msg_translation_removed,
+                )
+            } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
+                android.util.Log.w("MusicTagFixer", "remove translation ${song.displayName}: $e")
+                message.value = UiMessage(R.string.msg_lyrics_failed)
+            } finally {
+                lyricsBusy.value = false
+            }
+        }
+    }
+
+    // ---------- Manual tag editor ----------
+
+    val tagsBusy = mutableStateOf(false)
+
+    suspend fun loadTags(song: Song): ir.musictag.core.Tagger.TextFields = withContext(Dispatchers.IO) {
+        runCatching {
+            val copy = MusicRepository.copyToCache(getApplication(), song, "tags")
+            try { ir.musictag.core.Tagger.readTextFields(copy) } finally { copy.delete() }
+        }.getOrDefault(ir.musictag.core.Tagger.TextFields())
+    }
+
+    /** Writes only the listed text fields, after write consent; cover, lyrics and other frames stay. */
+    fun saveTags(song: Song, fields: ir.musictag.core.Tagger.TextFields, onDone: (Boolean) -> Unit) {
+        if (tagsBusy.value) return
+        tagsBusy.value = true
+        viewModelScope.launch {
+            var ok = false
+            try {
+                val ctx = getApplication<Application>()
+                if (!ensureWriteConsent(listOf(song))) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+                val version = FixedMarks.appVersion(ctx)
+                val marker = ir.musictag.core.FixMarker.now(version, ir.musictag.core.FixMarker.TYPE_TAG, "Manual")
+                withContext(Dispatchers.IO) {
+                    val backup = MusicRepository.copyToCache(ctx, song, "backup")
+                    val work = File(backup.parentFile, "work.${song.extension}")
+                    try {
+                        backup.copyTo(work, overwrite = true)
+                        ir.musictag.core.Tagger.writeTextFields(work, fields, marker)
+                        withContext(kotlinx.coroutines.NonCancellable) { MusicRepository.writeBack(ctx, song, work, backup) }
+                    } finally { work.delete(); backup.delete() }
+                }
+                FixedMarks.markWritten(ctx, song.id, marker)
+                ReviewStore.remove(ctx, song.id)
+                RejectedMarks.clear(ctx, song.id)
+                CheckItMarks.clear(ctx, song.id)
+                MixMarks.clear(ctx, song.id)
+                val info = ir.musictag.core.TrackInfo(title = fields.title, artist = fields.artist, album = fields.album,
+                    year = fields.year, genre = fields.genre, source = "Manual")
+                BatchManager.status[song.id] = SongStatus.Done(info, (BatchManager.status[song.id] as? SongStatus.Done)?.thumb)
+                songs.value = songs.value.map {
+                    if (it.id == song.id) it.copy(title = fields.title, artist = fields.artist, album = fields.album) else it
+                }
+                ok = true
+                message.value = UiMessage(R.string.msg_tags_saved)
+            } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
+                android.util.Log.w("MusicTagFixer", "tags save ${song.displayName}: $e")
+                message.value = UiMessage(R.string.msg_tags_failed)
+            } finally {
+                tagsBusy.value = false
+                onDone(ok)
+            }
+        }
+    }
+
+    // ---------- Needs review ----------
+
+    val reviews get() = ReviewStore.entries
+    val reviewBusy = mutableStateOf(false)
+
+    /**
+     * Writes the chosen proposal (index into the entry's candidates) of each song, after write consent.
+     * Same write path as a batch: private copy, tag, write back, fixed marker.
+     */
+    fun acceptReviews(choices: List<Pair<Song, Int>>, titleOverride: String? = null) {
+        val list = choices.filter { ReviewStore.has(it.first.id) }
+        if (list.isEmpty() || reviewBusy.value) return
+        reviewBusy.value = true
+        viewModelScope.launch {
+            try {
+                val ctx = getApplication<Application>()
+                if (!ensureWriteConsent(list.map { it.first })) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+                val version = FixedMarks.appVersion(ctx)
+                val options = ir.musictag.core.Tagger.Options(settings.writeLyrics, settings.lrcInLyricsField)
+                var ok = 0; var failed = 0
+                for ((song, idx) in list) {
+                    val e = ReviewStore.entries[song.id] ?: continue
+                    val info = e.candidates.getOrNull(idx)?.copy() ?: continue
+                    if (!titleOverride.isNullOrBlank()) info.title = titleOverride
+                    try {
+                        withContext(Dispatchers.IO) {
+                            ReviewStore.cover(ctx, song.id, idx)?.let { bytes ->
+                                AndroidCoverNormalizer.normalize(bytes)?.let { info.coverData = it.first; info.coverMime = it.second }
+                            }
+                            val backup = MusicRepository.copyToCache(ctx, song, "backup")
+                            val work = File(backup.parentFile, "work.${song.extension}")
+                            try {
+                                backup.copyTo(work, overwrite = true)
+                                ir.musictag.core.Tagger.write(work, info, options.copy(
+                                    marker = ir.musictag.core.FixMarker.now(version, ir.musictag.core.FixMarker.TYPE_TAG, info.source)))
+                                withContext(kotlinx.coroutines.NonCancellable) { MusicRepository.writeBack(ctx, song, work, backup) }
+                            } finally { work.delete(); backup.delete() }
+                        }
+                        val thumb = info.coverData?.let { AndroidCoverNormalizer.thumbnail(it) }
+                        info.coverData = null
+                        FixedMarks.markWritten(ctx, song.id, ir.musictag.core.FixMarker.now(version, ir.musictag.core.FixMarker.TYPE_TAG, info.source))
+                        ReviewStore.remove(ctx, song.id)
+                        RejectedMarks.clear(ctx, song.id)
+                        CheckItMarks.clear(ctx, song.id)
+                        BatchManager.status[song.id] = SongStatus.Done(info, thumb)
+                        ok++
+                    } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
+                        android.util.Log.w("MusicTagFixer", "review accept ${song.displayName}: $e"); failed++
+                    }
+                }
+                message.value = UiMessage(R.string.msg_review_accepted, listOf(ok, failed))
+            } finally {
+                reviewBusy.value = false
+            }
+        }
+    }
+
+    /** Keeps the files as they are, remembers the rejection, and deselects the songs so they are not auto-picked again. */
+    fun rejectReviews(targets: List<Song>) {
+        val ctx = getApplication<Application>()
+        for (s in targets) {
+            ReviewStore.remove(ctx, s.id)
+            RejectedMarks.mark(ctx, s)
+            if (BatchManager.status[s.id] is SongStatus.NeedsReview) BatchManager.status.remove(s.id)
+        }
+        browse.deselect(targets.map { it.id })
+    }
+
+    /** Clears the "rejected by you" mark (one song from the song view, or the visible list in the Rejected filter). */
+    fun clearRejectedMarks(targets: List<Song>) {
+        val ctx = getApplication<Application>()
+        for (s in targets) RejectedMarks.clear(ctx, s.id)
+    }
+
+    fun clearCheckItMarks(targets: List<Song>) {
+        val ctx = getApplication<Application>()
+        for (s in targets) CheckItMarks.clear(ctx, s.id)
+    }
+
+    /** Android 11+: asks once for permission to modify all [targets]. False = refused. */
+    private suspend fun ensureWriteConsent(targets: List<Song>): Boolean {
+        val ctx = getApplication<Application>()
+        val needConsent = targets.filter {
+            ctx.checkUriPermission(it.uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (Build.VERSION.SDK_INT >= 30 && needConsent.isNotEmpty()) {
+            for (chunk in needConsent.chunked(500)) {
+                val pi = MediaStore.createWriteRequest(ctx.contentResolver, chunk.map { it.uri })
+                if (!askPermission(pi.intentSender)) return false
+            }
+        }
+        return true
+    }
+
+    /** Collects write consent in the UI, then hands the batch to the foreground service. */
+    fun fix(targets: List<Song>, fullScan: Boolean = false, anyway: Boolean = false) {
+        // While a batch runs (or is paused) every Fix action adds to its queue instead.
+        if (running.value) { addToQueue(targets, fullScan, anyway); return }
+        if (preparing || targets.isEmpty() || legacyBusy.value) return
+        preparing = true
+        viewModelScope.launch {
+            try {
+                message.value = null
+                val ctx = getApplication<Application>()
+                if (Build.VERSION.SDK_INT >= 33) askNotifications.value = true
+                // Android 11+: ask once for permission to modify all chosen files.
+                if (!ensureWriteConsent(targets)) {
+                    message.value = UiMessage(R.string.msg_no_write_permission)
+                    return@launch
+                }
+                browse.deselect(targets.map { it.id }) // they now show their batch status
+                BatchManager.fullScanIds = if (fullScan) targets.map { it.id }.toSet() else emptySet()
+                BatchManager.anywayIds = if (anyway && !fullScan) targets.map { it.id }.toSet() else emptySet()
+                BatchManager.pending = targets
+                BatchService.start(ctx)
+            } finally {
+                preparing = false
+            }
+        }
+    }
+}
+
+class LocalizedException(val res: Int) : Exception()
+
+fun applyNightMode(mode: ThemeMode) {
+    androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(when (mode) {
+        ThemeMode.AUTO -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        ThemeMode.LIGHT -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
+        ThemeMode.DARK -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+    })
+}
+
+/** "" = follow system, otherwise a language tag ("fa" / "en"). */
+fun currentAppLanguage(): String =
+    androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().let { if (it.isEmpty) "" else it[0]!!.language }
+
+fun setAppLanguage(tag: String) {
+    androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
+        if (tag.isEmpty()) androidx.core.os.LocaleListCompat.getEmptyLocaleList()
+        else androidx.core.os.LocaleListCompat.forLanguageTags(tag))
+}
