@@ -702,3 +702,8 @@ Player mode: use the app as an everyday music player for your .m3u playlists.
 - Matching: Arabic yeh/kaf (ي ك ى) and ZWNJ are folded, so CP1256 playlists from Persian Windows ("دريا") find "دریا" on the phone.
 
 Tests: `M3uPlayerTest` (Samsung-style relative export with #EXTINF, Windows separators + CP1256, sdcard aliases / file:// URLs, play order and total duration, m3u-only filter, SAF document id → path, letter folding), Paparazzi `player-playlists` / `player-songs` (`preview-1.41-player.png`, `preview-1.41-player-songs.png`).
+
+## 1.42 (versionCode 43)
+
+In the Player screen, long-pressing a song opens the same song info sheet as tapping a song on the main list (Play, Lyrics, Edit tags, Edit lyrics, Convert to synced, Fix, Close, Full scan), instead of jumping straight to Edit tags.
+

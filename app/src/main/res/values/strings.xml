@@ -444,7 +444,7 @@
     <string name="player_empty">No .m3u or .m3u8 playlist was found on this phone. Export your playlists as .m3u (for example from Samsung Music), or choose the folder they are in.</string>
     <string name="player_pick_folder">Choose playlist folder</string>
     <string name="player_folder">Also searching: %s</string>
-    <string name="player_hint">Tap a song to play it · long-press to edit its tags</string>
+    <string name="player_hint">Tap a song to play it · long-press to open its info</string>
     <string name="player_playlist_empty">None of this playlist\'s songs were found on the phone.</string>
     <string name="setting_start_player">Open in Player</string>
     <string name="setting_start_player_desc">Start the app on the Player screen (your .m3u playlists) instead of the song list.</string>

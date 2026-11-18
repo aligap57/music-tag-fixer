@@ -172,7 +172,6 @@ fun MainScreen(vm: MainViewModel) {
     val fixAllTargets = browse.bulkTargets(visible, { it.id }, { it in fixedIds }, forSelectAll = false, isRejected = { it in rejectedIds }, isCheckIt = { it in checkItIds })
     var confirmRefix by remember { mutableStateOf<Long?>(null) }
     val selectedSongs = songs.filter { browse.isSelected(it.id) }
-    val detail = browse.detailId.value?.let { id -> songs.firstOrNull { it.id == id } }
     val listState = rememberLazyListState(browse.scrollIndex, browse.scrollOffset)
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
@@ -558,37 +557,7 @@ fun MainScreen(vm: MainViewModel) {
             confirmButton = { TextButton(onClick = { browse.select(listOf(id)); confirmRefix = null }) { Text(stringResource(R.string.fix_again)) } },
             dismissButton = { TextButton(onClick = { confirmRefix = null }) { Text(stringResource(R.string.cancel)) } })
     }
-    val reviewEntry = detail?.let { ReviewStore.entries[it.id] }
-    if (detail != null && reviewEntry != null && vm.status[detail.id] !is SongStatus.Working)
-        ReviewDialog(vm, detail, reviewEntry, onEditTags = { browse.openDetail(null); browse.openTags(detail.id) }) { browse.openDetail(null) }
-    else detail?.let { s -> SongDetailDialog(s, vm.status[s.id], vm.player, onFix = {
-            val anyway = CheckItMarks.has(s.id) || ir.musictag.core.LongFilePolicy.needsCheckIt(s.durationMs)
-            vm.fix(listOf(s), anyway = anyway); browse.openDetail(null)
-        },
-        onFullScan = { vm.fullScan(s); browse.openDetail(null) }, onEditLyrics = { browse.openLyrics(s.id) },
-        onEditTags = { browse.openTags(s.id) },
-        onPlay = {
-            val i = visible.indexOfFirst { it.id == s.id }
-            val q = if (i >= 0) visible else listOf(s)
-            Playback.playPauseOrStart(ctx, q, if (i >= 0) i else 0)
-        },
-        running = running, vm = vm) { browse.openDetail(null) } }
-    browse.lyricsId.value?.let { id -> songs.firstOrNull { it.id == id } }?.let { s ->
-        LyricsEditorDialog(vm, s) { browse.openLyrics(null) }
-    }
-    browse.tagsId.value?.let { id -> songs.firstOrNull { it.id == id } }?.let { s ->
-        TagEditorDialog(vm, s) { browse.openTags(null) }
-    }
-    vm.lrcPreview.value?.let { preview ->
-        LrcPreviewDialog(preview.lrc, busy = vm.lyricsBusy.value, onConfirm = {
-            vm.writeSyncedLyrics(preview.song, preview.lrc) { }
-        }, onDismiss = { if (!vm.lyricsBusy.value) vm.lrcPreview.value = null })
-    }
-    vm.translationPreview.value?.let { preview ->
-        LrcPreviewDialog(preview.text, busy = vm.lyricsBusy.value, titleRes = preview.titleRes, captionRes = preview.captionRes, onConfirm = {
-            vm.writeLyricsText(preview.song, preview.text, preview.savedMsg) { }
-        }, onDismiss = { if (!vm.lyricsBusy.value) vm.translationPreview.value = null })
-    }
+    SongOverlays(vm, playQueue = visible)
     if (showLrcNotFound) {
         AlertDialog(
             onDismissRequest = { showLrcNotFound = false },
@@ -1277,6 +1246,48 @@ internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 KeyField(stringResource(R.string.key_acr_secret), k.acrSecret) { vm.setKeys(vm.keys.value.copy(acrSecret = it)) }
             }
         })
+}
+
+
+/** Song info sheet plus the editors and previews its buttons open — shared by the main list and the Player screen. */
+@Composable
+fun SongOverlays(vm: MainViewModel, playQueue: List<Song>) {
+    val browse = vm.browse
+    val ctx = LocalContext.current
+    val songs = vm.songs.value
+    val running = vm.running.value
+    val detail = browse.detailId.value?.let { id -> songs.firstOrNull { it.id == id } }
+    val reviewEntry = detail?.let { ReviewStore.entries[it.id] }
+    if (detail != null && reviewEntry != null && vm.status[detail.id] !is SongStatus.Working)
+        ReviewDialog(vm, detail, reviewEntry, onEditTags = { browse.openDetail(null); browse.openTags(detail.id) }) { browse.openDetail(null) }
+    else detail?.let { s -> SongDetailDialog(s, vm.status[s.id], vm.player, onFix = {
+            val anyway = CheckItMarks.has(s.id) || ir.musictag.core.LongFilePolicy.needsCheckIt(s.durationMs)
+            vm.fix(listOf(s), anyway = anyway); browse.openDetail(null)
+        },
+        onFullScan = { vm.fullScan(s); browse.openDetail(null) }, onEditLyrics = { browse.openLyrics(s.id) },
+        onEditTags = { browse.openTags(s.id) },
+        onPlay = {
+            val i = playQueue.indexOfFirst { it.id == s.id }
+            val q = if (i >= 0) playQueue else listOf(s)
+            Playback.playPauseOrStart(ctx, q, if (i >= 0) i else 0)
+        },
+        running = running, vm = vm) { browse.openDetail(null) } }
+    browse.lyricsId.value?.let { id -> songs.firstOrNull { it.id == id } }?.let { s ->
+        LyricsEditorDialog(vm, s) { browse.openLyrics(null) }
+    }
+    browse.tagsId.value?.let { id -> songs.firstOrNull { it.id == id } }?.let { s ->
+        TagEditorDialog(vm, s) { browse.openTags(null) }
+    }
+    vm.lrcPreview.value?.let { preview ->
+        LrcPreviewDialog(preview.lrc, busy = vm.lyricsBusy.value, onConfirm = {
+            vm.writeSyncedLyrics(preview.song, preview.lrc) { }
+        }, onDismiss = { if (!vm.lyricsBusy.value) vm.lrcPreview.value = null })
+    }
+    vm.translationPreview.value?.let { preview ->
+        LrcPreviewDialog(preview.text, busy = vm.lyricsBusy.value, titleRes = preview.titleRes, captionRes = preview.captionRes, onConfirm = {
+            vm.writeLyricsText(preview.song, preview.text, preview.savedMsg) { }
+        }, onDismiss = { if (!vm.lyricsBusy.value) vm.translationPreview.value = null })
+    }
 }
 
 @Composable

@@ -60,7 +60,7 @@ private val muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 /**
  * Player mode: the .m3u / .m3u8 playlists on the phone, like a music player's Playlists screen. Tap a playlist to see
- * its songs; tap a song to play the playlist from there, long-press it to edit its tags. The mini player at the
+ * its songs; tap a song to play the playlist from there, long-press it to open the song info sheet. The mini player at the
  * bottom opens Now Playing (with lyrics).
  */
 @Composable
@@ -76,7 +76,9 @@ fun PlayerHome(vm: MainViewModel) {
     val openSongs = remember(open, byId) { open?.let { Playlists.playOrder(it.matches).mapNotNull { id -> byId[id] } }.orEmpty() }
     val openCard = open?.let { o -> cards.firstOrNull { it.key == o.key } }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) vm.setPlaylistFolder(uri) }
-    BackHandler(enabled = open != null && !Playback.nowPlayingOpen.value) { browse.openPlayerPlaylist(null) }
+    val overlayOpen = browse.detailId.value != null || browse.tagsId.value != null || browse.lyricsId.value != null ||
+        vm.lrcPreview.value != null || vm.translationPreview.value != null
+    BackHandler(enabled = open != null && !Playback.nowPlayingOpen.value && !overlayOpen) { browse.openPlayerPlaylist(null) }
 
     Box(Modifier.fillMaxSize()) {
         PlayerFrame(
@@ -96,13 +98,13 @@ fun PlayerHome(vm: MainViewModel) {
                 songs = openSongs, totalMs = openCard?.totalMs ?: 0L, missing = open.missing,
                 currentId = Playback.current.value?.id, playing = Playback.playing.value,
                 onPlay = { i -> Playback.playPauseOrStart(ctx, openSongs, i) },
-                onLongPress = { browse.openTags(it.id) },
+                onLongPress = { browse.openDetail(it.id) },
                 onPlayAll = { if (openSongs.isNotEmpty()) { Playback.shuffle.value = false; Playback.play(ctx, openSongs, 0) } },
                 onShuffle = { if (openSongs.isNotEmpty()) { Playback.shuffle.value = true; Playback.play(ctx, openSongs, openSongs.indices.random()) } },
             )
         }
         if (browse.settingsOpen.value) SettingsDialog(vm) { browse.setSettingsOpen(false) }
-        browse.tagsId.value?.let { id -> byId[id] }?.let { s -> TagEditorDialog(vm, s) { browse.openTags(null) } }
+        SongOverlays(vm, playQueue = openSongs)
         if (Playback.nowPlayingOpen.value) NowPlayingScreen()
     }
 }

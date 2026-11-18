@@ -443,7 +443,7 @@
     <string name="player_empty">هیچ پلی‌لیست .m3u یا .m3u8 روی گوشی پیدا نشد. پلی‌لیست‌هات رو (مثلاً از Samsung Music) به‌صورت .m3u خروجی بگیر، یا پوشه‌ای که توشه رو انتخاب کن.</string>
     <string name="player_pick_folder">انتخاب پوشهٔ پلی‌لیست‌ها</string>
     <string name="player_folder">این پوشه هم گشته می‌شود: %s</string>
-    <string name="player_hint">برای پخش روی آهنگ بزن · برای ویرایش تگ‌ها نگه دار</string>
+    <string name="player_hint">برای پخش روی آهنگ بزن · برای صفحهٔ اطلاعات آهنگ نگه دار</string>
     <string name="player_playlist_empty">هیچ‌کدام از آهنگ‌های این پلی‌لیست روی گوشی پیدا نشد.</string>
     <string name="setting_start_player">باز شدن در پلیر</string>
     <string name="setting_start_player_desc">برنامه به‌جای فهرست آهنگ‌ها با صفحهٔ پلیر (پلی‌لیست‌های .m3u) باز شود.</string>
