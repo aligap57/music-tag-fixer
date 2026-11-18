@@ -8,6 +8,17 @@ import kotlin.math.sqrt
 class ServiceNetworkException(val service: String, cause: Exception) :
     IOException("$service: ${cause.message ?: cause.javaClass.simpleName}", cause)
 
+/** One attempt at a recognition service; shown in the song view when nothing matched. */
+enum class AttemptOutcome { MATCH, NO_MATCH, SKIPPED, ERROR }
+
+data class ServiceAttempt(
+    val id: String,
+    val outcome: AttemptOutcome,
+    /** Machine reason when skipped: no_key, incomplete_key, no_sample, long_file. */
+    val reason: String? = null,
+    val detail: String? = null,
+)
+
 /** What recognition tried; shown in the song view when nothing matched. */
 class RecognitionReport {
     @Volatile var shazamSamples = 0
@@ -17,6 +28,20 @@ class RecognitionReport {
     /** Extra Shazam request spent to confirm a result that did not fit the file name / tags. */
     @Volatile var confirmSamples = 0
     val tried = java.util.Collections.synchronizedList(ArrayList<String>())
+    val attempts = java.util.Collections.synchronizedList(ArrayList<ServiceAttempt>())
+    /** A 16 kHz PCM window already decoded for Shazam, reused for AudD / ACRCloud. */
+    @Volatile var fallbackPcm16: ShortArray? = null
+
+    fun record(id: String, outcome: AttemptOutcome, reason: String? = null, detail: String? = null) {
+        attempts.add(ServiceAttempt(id, outcome, reason, detail))
+        if (outcome != AttemptOutcome.SKIPPED && id !in tried) tried.add(id)
+    }
+
+    fun keepFallbackPcm(pcm: ShortArray) {
+        if (pcm.size >= ShazamSignature.SAMPLE_RATE_HZ && pcm.size > (fallbackPcm16?.size ?: 0)) {
+            fallbackPcm16 = pcm
+        }
+    }
 }
 
 /**
@@ -153,6 +178,7 @@ object ShazamSampler {
             val (pcm, start) = scan(audio, duration, pos) ?: continue
             val pick = loudest(pcm, start) ?: continue
             if (pick.db < QUIET_DB) { report.quietSkipped++; log("shazam @${(pos * 100).toInt()}%: quiet (${"%.1f".format(pick.db)} dB), skipped"); continue }
+            report.keepFallbackPcm(slice(pick, LONG_SEC))
             if (sent.any { kotlin.math.abs(it.startSec - pick.startSec) < SAMPLE_SEC / 2.0 }) continue
             sent.add(pick)
             request(slice(pick, SAMPLE_SEC), "@${(pos * 100).toInt()}% t=${"%.1f".format(pick.startSec)}s ${"%.1f".format(pick.db)} dB", pick.startSec)?.let { return it }
@@ -168,6 +194,7 @@ object ShazamSampler {
             }
             for (p in extra.sortedByDescending { it.db }.take(minOf(3, report.quietSkipped))) {
                 if (stopForCap()) break
+                report.keepFallbackPcm(slice(p, LONG_SEC))
                 sent.add(p)
                 request(slice(p, SAMPLE_SEC), "extra t=${"%.1f".format(p.startSec)}s ${"%.1f".format(p.db)} dB", p.startSec)?.let { return it }
             }
@@ -210,6 +237,7 @@ object ShazamSampler {
             val (pcm, start) = scan(audio, duration, pos) ?: continue
             val pick = loudest(pcm, start) ?: continue
             if (pick.db < QUIET_DB) { report.quietSkipped++; continue }
+            report.keepFallbackPcm(slice(pick, LONG_SEC))
             if (sent.any { kotlin.math.abs(it - pick.startSec) < SAMPLE_SEC.toDouble() }) continue
             ShazamRateLimiter.awaitGap(onWait)
             val fp = ShazamSignature.fingerprint(slice(pick, SAMPLE_SEC))

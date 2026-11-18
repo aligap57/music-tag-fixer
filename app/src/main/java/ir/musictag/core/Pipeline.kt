@@ -71,12 +71,21 @@ object Recognizer {
     ): TrackInfo? {
         val errors = ArrayList<Exception>()
         fun attempt(name: String, block: () -> TrackInfo?): TrackInfo? = try {
-            report.tried.add(name)
             val r = block()
-            log("$name -> ${r?.let { "${it.artist} - ${it.title}" } ?: "no match"}"); r?.takeIf { it.identified() }
+            if (r != null && r.identified()) {
+                report.record(name, AttemptOutcome.MATCH)
+                log("$name -> ${r.artist} - ${r.title}")
+                r
+            } else {
+                report.record(name, AttemptOutcome.NO_MATCH)
+                log("$name -> no match")
+                null
+            }
         } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
             log("$name failed: ${e.message}")
-            errors.add(if (e is IOException && e !is ServiceNetworkException) ServiceNetworkException(serviceName(name), e) else e)
+            val wrapped = if (e is IOException && e !is ServiceNetworkException) ServiceNetworkException(serviceName(name), e) else e
+            report.record(name, AttemptOutcome.ERROR, detail = wrapped.message)
+            errors.add(wrapped)
             null
         }
 
@@ -87,6 +96,13 @@ object Recognizer {
             // Network trouble is not "no match": report it; otherwise skip AcoustID / AudD / ACRCloud / text search.
             errors.firstOrNull()?.let { throw it }
             report.probablyMix = true
+            fun skipFallbacks(id: String, used: Boolean) {
+                if (used) report.record(id, AttemptOutcome.SKIPPED, "long_file")
+            }
+            skipFallbacks("acoustid", keys.acoustIdKey.isNotBlank())
+            skipFallbacks("audd", keys.auddToken.isNotBlank())
+            skipFallbacks("acrcloud", keys.acrHost.isNotBlank() || keys.acrAccessKey.isNotBlank() || keys.acrSecret.isNotBlank())
+            report.record("text", AttemptOutcome.SKIPPED, "long_file")
             log("long file, no Shazam match in ${report.shazamSamples} samples: probably a podcast / mix")
             return null
         }
@@ -96,24 +112,31 @@ object Recognizer {
             val fp = Chromaprint.encode(Chromaprint.rawFingerprint(pcm))
             val dur = hints.durationSec ?: (pcm.size / Chromaprint.SAMPLE_RATE)
             AcoustId.lookup(keys.acoustIdKey.trim(), fp, dur)
-        }?.let { return it }
+        }?.let { return it } else report.record("acoustid", AttemptOutcome.SKIPPED, "no_key")
 
-        val sampleWav by lazy {
-            // Loudest 12 s around the middle for the paid services.
-            val dur = audio.durationSec ?: hints.durationSec?.toDouble()
-            val scan = if (dur != null && dur > 0) audio.pcm16k((dur / 2 - 15).coerceAtLeast(0.0), 30.0) else null
-            val pick = scan?.let { ShazamSampler.loudest(it, 0.0, 12) }
-            val pcm = if (pick != null) scan.copyOfRange(pick.offset, minOf(scan.size, pick.offset + 12 * ShazamSignature.SAMPLE_RATE_HZ))
-                      else audio.window16k(0.5)?.let { ShazamSignature.middleSegment(it, 12) }
-            pcm?.let { Wav.fromPcm16Mono(it, ShazamSignature.SAMPLE_RATE_HZ) }
+        val sampleWav = lazy { FallbackSample.wav(audio, hints, report) }
+        if (keys.auddToken.isNotBlank()) {
+            val wav = sampleWav.value
+            if (wav == null) {
+                report.record("audd", AttemptOutcome.SKIPPED, "no_sample")
+                log("audd skipped: no audio sample")
+            } else attempt("audd") {
+                AudD.recognize(keys.auddToken.trim(), wav)
+            }?.let { return it }
+        } else report.record("audd", AttemptOutcome.SKIPPED, "no_key")
+
+        if (keys.acrHost.isNotBlank() && keys.acrAccessKey.isNotBlank() && keys.acrSecret.isNotBlank()) {
+            val wav = sampleWav.value
+            if (wav == null) {
+                report.record("acrcloud", AttemptOutcome.SKIPPED, "no_sample")
+                log("acrcloud skipped: no audio sample")
+            } else attempt("acrcloud") {
+                AcrCloud.recognize(keys.acrHost, keys.acrAccessKey.trim(), keys.acrSecret.trim(), wav)
+            }?.let { return it }
+        } else {
+            val any = keys.acrHost.isNotBlank() || keys.acrAccessKey.isNotBlank() || keys.acrSecret.isNotBlank()
+            report.record("acrcloud", AttemptOutcome.SKIPPED, if (any) "incomplete_key" else "no_key")
         }
-        if (keys.auddToken.isNotBlank()) attempt("audd") {
-            sampleWav?.let { AudD.recognize(keys.auddToken.trim(), it) }
-        }?.let { return it }
-
-        if (keys.acrHost.isNotBlank() && keys.acrAccessKey.isNotBlank() && keys.acrSecret.isNotBlank()) attempt("acrcloud") {
-            sampleWav?.let { AcrCloud.recognize(keys.acrHost, keys.acrAccessKey.trim(), keys.acrSecret.trim(), it) }
-        }?.let { return it }
 
         attempt("text") { TextSearch.find(hints) }?.let { return it }
 

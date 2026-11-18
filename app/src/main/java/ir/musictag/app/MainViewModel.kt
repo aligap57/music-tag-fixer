@@ -32,14 +32,16 @@ sealed class SongStatus {
     /** [tracklist] is set for a full scan (file tags other than comment/lyrics/chapters were kept). */
     data class Done(val info: TrackInfo, val thumb: Bitmap?, val tracklist: ir.musictag.core.FullScan.Result? = null,
                     val partialNetwork: String? = null) : SongStatus()
-    data class NotFound(val samples: Int = 0, val quietSkipped: Int = 0) : SongStatus()
+    data class NotFound(val samples: Int = 0, val quietSkipped: Int = 0,
+                        val attempts: List<ir.musictag.core.ServiceAttempt> = emptyList()) : SongStatus()
     /** [messageRes] is a localized message; [detail] is a raw technical message. */
     /** [network] = name of the service that could not be reached (network error, not "no match"). */
-    data class Failed(val messageRes: Int?, val detail: String? = null, val network: String? = null) : SongStatus()
+    data class Failed(val messageRes: Int?, val detail: String? = null, val network: String? = null,
+                      val attempts: List<ir.musictag.core.ServiceAttempt> = emptyList()) : SongStatus()
     /** Not written: the result did not fit the file name / tags (see [ReviewStore]). */
     data class NeedsReview(val reason: String) : SongStatus()
     /** Long file (>= 12 min, no full scan) with no Shazam match in 2 samples: probably a podcast or DJ mix. */
-    data class ProbablyMix(val samples: Int = 0) : SongStatus()
+    data class ProbablyMix(val samples: Int = 0, val attempts: List<ir.musictag.core.ServiceAttempt> = emptyList()) : SongStatus()
     /** File longer than 15 minutes, full scan off: skipped for the user to review ("Check it"). */
     data object CheckIt : SongStatus()
 }
@@ -86,9 +88,10 @@ class Settings(context: Context) {
         prefs.getString("acoustid", "")!!, prefs.getString("audd", "")!!,
         prefs.getString("acr_host", "")!!, prefs.getString("acr_key", "")!!, prefs.getString("acr_secret", "")!!)
     fun saveKeys(k: ir.musictag.core.ServiceKeys) {
+        // commit() so a token pasted just before Fix is already on disk when the service starts.
         prefs.edit().putString("acoustid", k.acoustIdKey.trim()).putString("audd", k.auddToken.trim())
             .putString("acr_host", k.acrHost.trim()).putString("acr_key", k.acrAccessKey.trim())
-            .putString("acr_secret", k.acrSecret.trim()).apply()
+            .putString("acr_secret", k.acrSecret.trim()).commit()
     }
     var fullScanLong: Boolean
         get() = prefs.getBoolean("full_scan_long", false)
@@ -181,7 +184,11 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     }
     val theme = mutableStateOf(settings.theme)
     val keys = mutableStateOf(settings.keys())
-    fun setKeys(k: ir.musictag.core.ServiceKeys) { keys.value = k; settings.saveKeys(k) }
+    fun setKeys(k: ir.musictag.core.ServiceKeys) {
+        keys.value = k
+        settings.saveKeys(k)
+        BatchManager.keysOverride = k
+    }
 
     val songs = mutableStateOf<List<Song>>(emptyList())
     val loading = mutableStateOf(false)
@@ -391,6 +398,8 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     fun addToQueue(targets: List<Song>, fullScan: Boolean = false, anyway: Boolean = false) {
         if (targets.isEmpty()) return
         viewModelScope.launch {
+            settings.saveKeys(keys.value)
+            BatchManager.keysOverride = keys.value
             if (!ensureWriteConsent(targets)) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
             val added = BatchManager.enqueue(targets, fullScan, anyway)
             if (added < 0) {
@@ -882,6 +891,8 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                     return@launch
                 }
                 browse.deselect(targets.map { it.id }) // they now show their batch status
+                settings.saveKeys(keys.value)
+                BatchManager.keysOverride = keys.value
                 BatchManager.fullScanIds = if (fullScan) targets.map { it.id }.toSet() else emptySet()
                 BatchManager.anywayIds = if (anyway && !fullScan) targets.map { it.id }.toSet() else emptySet()
                 BatchManager.pending = targets

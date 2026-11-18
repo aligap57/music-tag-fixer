@@ -44,6 +44,8 @@ object BatchManager {
     @Volatile var fullScanIds: Set<Long> = emptySet()
     /** Songs the user explicitly asked to process even if they are longer than 15 minutes ("Fix anyway"). */
     @Volatile var anywayIds: Set<Long> = emptySet()
+    /** In-memory keys from the UI, so a token pasted just before Fix is used even if prefs lag. */
+    @Volatile var keysOverride: ir.musictag.core.ServiceKeys? = null
     /** Shown in the bottom bar and the notification: full-scan step or "Shazam is busy, waiting…". */
     val detail = mutableStateOf<String?>(null)
     const val FULL_SCAN_MIN_MS = 12 * 60 * 1000L
@@ -186,7 +188,6 @@ object BatchManager {
         RateLimitStore.install(ctx)
         val settings = Settings(ctx)
         ir.musictag.core.ShazamSampler.maxSamplesPerSong = settings.shazamMaxSamples
-        val keys = settings.keys()
         val version = FixedMarks.appVersion(ctx)
         val options = Tagger.Options(settings.writeLyrics, settings.lrcInLyricsField)
         var fixed = 0; var notFound = 0; var failed = 0; var review = 0; var mixes = 0; var checkIt = 0
@@ -213,6 +214,7 @@ object BatchManager {
                 currentName.value = song.title?.takeIf { !song.missingInfo } ?: song.displayName
                 onProgress?.invoke(i, work.size, currentName.value)
                 val anyway = song.id in runAnyway
+                val keys = keysOverride ?: settings.keys()
                 val full = song.id in runFullScan || (settings.fullScanLong && song.durationMs >= FULL_SCAN_MIN_MS)
                 val result: SongStatus? = try {
                     coroutineScope {
@@ -288,8 +290,8 @@ object BatchManager {
         return try {
             // Recognition + enrichment + tagging a private copy: fully cancellable.
             val prepared = blockingCancellable { _ -> prepare(ctx, song, keys, options, report, version, longFile) }
-                ?: return if (report.probablyMix) { MixMarks.mark(ctx, song); SongStatus.ProbablyMix(report.shazamSamples) }
-                          else SongStatus.NotFound(report.shazamSamples, report.quietSkipped)
+                ?: return if (report.probablyMix) { MixMarks.mark(ctx, song); SongStatus.ProbablyMix(report.shazamSamples, report.attempts.toList()) }
+                          else SongStatus.NotFound(report.shazamSamples, report.quietSkipped, report.attempts.toList())
             MixMarks.clear(ctx, song.id)
             if (prepared is Prepared.Review) return SongStatus.NeedsReview(prepared.reason)
             val (info, work, backup) = prepared as Prepared.Write
@@ -313,17 +315,17 @@ object BatchManager {
             throw e
         } catch (e: ir.musictag.core.ServiceNetworkException) {
             SongStatus.Failed(if (e.cause is UnknownHostException) R.string.err_no_internet else R.string.err_network,
-                e.message, network = e.service)
+                e.message, network = e.service, attempts = report.attempts.toList())
         } catch (e: UnknownHostException) {
-            SongStatus.Failed(R.string.err_no_internet)
+            SongStatus.Failed(R.string.err_no_internet, attempts = report.attempts.toList())
         } catch (e: java.io.IOException) {
-            SongStatus.Failed(R.string.err_network)
+            SongStatus.Failed(R.string.err_network, attempts = report.attempts.toList())
         } catch (e: ir.musictag.core.RecognitionServiceException) {
-            SongStatus.Failed(null, e.message)
+            SongStatus.Failed(null, e.message, attempts = report.attempts.toList())
         } catch (e: LocalizedException) {
-            SongStatus.Failed(e.res)
+            SongStatus.Failed(e.res, attempts = report.attempts.toList())
         } catch (e: Exception) {
-            SongStatus.Failed(null, e.message ?: e.javaClass.simpleName)
+            SongStatus.Failed(null, e.message ?: e.javaClass.simpleName, attempts = report.attempts.toList())
         }
     }
 

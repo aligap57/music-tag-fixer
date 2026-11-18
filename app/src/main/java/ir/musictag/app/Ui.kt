@@ -966,9 +966,52 @@ private fun sourceName(src: String?) = when (src) {
     "acoustid" -> "AcoustID"
     "audd" -> "AudD"
     "acrcloud" -> "ACRCloud"
+    "text" -> stringResource(R.string.src_text_search)
     "deezer-text" -> stringResource(R.string.src_text_deezer)
     "itunes-text" -> stringResource(R.string.src_text_itunes)
     else -> src ?: "?"
+}
+
+@Composable
+private fun skipReasonText(reason: String?) = when (reason) {
+    "no_sample" -> stringResource(R.string.skip_no_sample)
+    "no_key" -> stringResource(R.string.skip_no_key)
+    "incomplete_key" -> stringResource(R.string.skip_incomplete_key)
+    "long_file" -> stringResource(R.string.skip_long_file)
+    else -> reason ?: ""
+}
+
+@Composable
+fun ServiceAttemptsList(attempts: List<ir.musictag.core.ServiceAttempt>, modifier: Modifier = Modifier) {
+    if (attempts.isEmpty()) return
+    Column(modifier.padding(top = 8.dp)) {
+        Text(stringResource(R.string.services_tried_title), fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.bodyMedium)
+        for (a in attempts) {
+            val name = sourceName(a.id)
+            val line = when (a.outcome) {
+                ir.musictag.core.AttemptOutcome.MATCH -> "$name: " + stringResource(R.string.attempt_match)
+                ir.musictag.core.AttemptOutcome.NO_MATCH -> "$name: " + stringResource(R.string.attempt_no_match)
+                ir.musictag.core.AttemptOutcome.SKIPPED -> "$name: " + stringResource(R.string.attempt_skipped, skipReasonText(a.reason))
+                ir.musictag.core.AttemptOutcome.ERROR -> "$name: " + stringResource(R.string.attempt_error, a.detail ?: "")
+            }
+            // A Latin service name at the start would make the line LTR in a Persian UI: mark it RTL.
+            val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+            Text(if (rtl) "\u200F$line" else line, style = MaterialTheme.typography.bodySmall, color = mutedColor,
+                modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun NotFoundSummary(status: SongStatus.NotFound) {
+    val othersRan = status.attempts.any { it.id != "shazam" && it.outcome != ir.musictag.core.AttemptOutcome.SKIPPED }
+    val text = when {
+        status.samples > 0 && othersRan -> stringResource(R.string.detail_not_found_tried, status.samples, status.quietSkipped)
+        status.samples > 0 -> stringResource(R.string.detail_not_found_samples, status.samples, status.quietSkipped)
+        else -> stringResource(R.string.detail_not_found)
+    }
+    Text(text, color = warnColor)
 }
 
 @Composable
@@ -1200,13 +1243,18 @@ private fun SongDetailDialog(song: Song, status: SongStatus?, player: TracklistP
                             style = MaterialTheme.typography.bodyMedium)
                     }
                     when (status) {
-                        is SongStatus.NotFound -> Text(
-                            if (status.samples > 0) stringResource(R.string.detail_not_found_tried, status.samples, status.quietSkipped)
-                            else stringResource(R.string.detail_not_found), color = warnColor)
-                        is SongStatus.Failed -> if (status.network != null) Column {
-                            Text(stringResource(R.string.detail_network_error, status.network), color = errorColor, fontWeight = FontWeight.Bold)
-                            status.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = mutedColor) }
-                        } else Text(stringResource(R.string.detail_error, status.messageRes?.let { stringResource(it) } ?: status.detail.orEmpty()), color = errorColor)
+                        is SongStatus.NotFound -> {
+                            NotFoundSummary(status)
+                            ServiceAttemptsList(status.attempts)
+                        }
+                        is SongStatus.Failed -> {
+                            if (status.network != null) Column {
+                                Text(stringResource(R.string.detail_network_error, status.network), color = errorColor, fontWeight = FontWeight.Bold)
+                                status.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = mutedColor) }
+                            } else Text(stringResource(R.string.detail_error, status.messageRes?.let { stringResource(it) } ?: status.detail.orEmpty()), color = errorColor)
+                            ServiceAttemptsList(status.attempts)
+                        }
+                        is SongStatus.ProbablyMix -> ServiceAttemptsList(status.attempts)
                         is SongStatus.Working -> Text(stringResource(status.stepRes), color = MaterialTheme.colorScheme.primary)
                         else -> {}
                     }
@@ -1591,6 +1639,38 @@ fun LibraryCoverPreview(covers: List<android.graphics.Bitmap?>, titles: List<Str
                 }
             }
             HorizontalDivider(Modifier.padding(start = 72.dp))
+        }
+    }
+}
+
+/** Paparazzi / docs preview of the song-detail block that lists recognition attempts. */
+@Composable
+fun SongDetailServicesPreview(
+    title: String,
+    artist: String,
+    samples: Int,
+    quietSkipped: Int,
+    attempts: List<ir.musictag.core.ServiceAttempt>,
+    cover: android.graphics.Bitmap? = null,
+) {
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.padding(20.dp)) {
+            Box(
+                Modifier.size(180.dp).clip(RoundedCornerShape(12.dp)).align(Alignment.CenterHorizontally)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (cover != null) androidx.compose.foundation.Image(
+                    cover.asImageBitmap(), contentDescription = null,
+                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                ) else Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(artist, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            NotFoundSummary(SongStatus.NotFound(samples, quietSkipped, attempts))
+            ServiceAttemptsList(attempts)
         }
     }
 }
