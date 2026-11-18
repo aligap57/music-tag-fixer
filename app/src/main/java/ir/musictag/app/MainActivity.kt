@@ -83,7 +83,8 @@ class MainActivity : AppCompatActivity() {
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             AppTheme(vm.theme.value) {
-                if (hasPermission) MainScreen(vm) else PermissionScreen { requestPermissions() }
+                if (!hasPermission) PermissionScreen { requestPermissions() }
+                else if (vm.browse.playerMode.value) PlayerHome(vm) else MainScreen(vm)
             }
         }
     }

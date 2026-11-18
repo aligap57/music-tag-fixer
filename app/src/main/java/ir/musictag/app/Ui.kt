@@ -191,6 +191,7 @@ fun MainScreen(vm: MainViewModel) {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold) },
                 actions = {
+                    IconButton(onClick = { browse.setPlayerMode(true) }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.player_open)) }
                     IconButton(onClick = { vm.reload() }, enabled = !running && !lyricsRunning) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh)) }
                     IconButton(onClick = { browse.setSettingsOpen(true) }) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
                 },
@@ -1105,7 +1106,7 @@ private fun NotFoundSummary(status: SongStatus.NotFound) {
 }
 
 @Composable
-private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
         title = { Text(stringResource(R.string.settings)) },
         text = {
@@ -1133,6 +1134,14 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 Text(stringResource(R.string.setting_theme), fontWeight = FontWeight.Bold)
                 for ((mode, res) in listOf(ThemeMode.AUTO to R.string.theme_auto, ThemeMode.LIGHT to R.string.theme_light, ThemeMode.DARK to R.string.theme_dark)) {
                     RadioRow(stringResource(res), vm.theme.value == mode) { vm.setTheme(mode) }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.setting_start_player))
+                        Text(stringResource(R.string.setting_start_player_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
+                    }
+                    Switch(checked = vm.startInPlayer.value, onCheckedChange = { vm.setStartInPlayer(it) })
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1637,7 +1646,7 @@ private fun LrcPreviewDialog(lrc: String, busy: Boolean, onConfirm: () -> Unit, 
 
 /** Manual tag editor: title / artist / album / album artist / year / genre / track. Cover and lyrics are left alone. */
 @Composable
-private fun TagEditorDialog(vm: MainViewModel, song: Song, onDismiss: () -> Unit) {
+internal fun TagEditorDialog(vm: MainViewModel, song: Song, onDismiss: () -> Unit) {
     var title by rememberSaveable(song.id) { mutableStateOf("") }
     var artist by rememberSaveable(song.id) { mutableStateOf("") }
     var album by rememberSaveable(song.id) { mutableStateOf("") }

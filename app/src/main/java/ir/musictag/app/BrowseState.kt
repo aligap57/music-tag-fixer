@@ -27,6 +27,13 @@ class BrowseState(private val handle: SavedStateHandle) {
     /** Song whose "Edit tags" editor is open. */
     val tagsId = mutableStateOf(handle.get<Long>(K_TAGS))
     fun openTags(id: Long?) { tagsId.value = id; handle[K_TAGS] = id }
+    /** Player screen (playlists + mini player) instead of the tag list. */
+    val playerMode = mutableStateOf(handle.get<Boolean>(K_PLAYER) ?: false)
+    val playerModeSaved: Boolean get() = handle.contains(K_PLAYER)
+    fun setPlayerMode(v: Boolean) { playerMode.value = v; handle[K_PLAYER] = v }
+    /** Playlist open in the Player screen (key = file path); null = list of playlists. */
+    val playerPlaylistKey = mutableStateOf(handle.get<String>(K_PLAYER_PLAYLIST))
+    fun openPlayerPlaylist(key: String?) { playerPlaylistKey.value = key; handle[K_PLAYER_PLAYLIST] = key }
     var scrollIndex: Int = handle.get<Int>(K_SCROLL_I) ?: 0; private set
     var scrollOffset: Int = handle.get<Int>(K_SCROLL_O) ?: 0; private set
 
@@ -99,6 +106,8 @@ class BrowseState(private val handle: SavedStateHandle) {
         const val FILTER_QUEUE = "queue"
         /** Songs with no synced lyrics on LRCLIB in the last bulk convert. */
         const val FILTER_LRC_NOT_FOUND = "lrc_not_found"
+        const val K_PLAYER = "browse.player"
+        const val K_PLAYER_PLAYLIST = "browse.playerPlaylist"
         const val K_PLAYLIST = "browse.playlist"
         const val K_TRACE = "browse.trace"
         const val K_LYRICS = "browse.lyrics"

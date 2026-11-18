@@ -689,3 +689,16 @@ Plain lyrics without timestamps, a spec-correct SYLT, and storage that no longer
 - Storage: Settings shows the size of the "Repair all" originals with a delete button and the free phone storage; originals older than 7 days are deleted on start; the repair dialog warns on low storage and lets you not keep originals (off by default when storage is low, and never kept when less than 1 GB would remain). Stale temp files (cache/work, play snapshot, journal tmp, orphaned rescue copies) are cleaned on start.
 
 Tests: `LyricsFieldsTest` (USLT stripping, byte-exact SYLT, SYLT off, clean batch on old-style files), updated `CoreTest` / `LyricsConvertTest`, Paparazzi `lyrics-storage`.
+
+## 1.41 (versionCode 42)
+
+Player mode: use the app as an everyday music player for your .m3u playlists.
+
+- New «پلیر» / Player screen (▶ button in the top bar; back to the tag list with ✏️). It lists only `.m3u` / `.m3u8` files on storage (MediaStore Files by extension, no MediaStore playlist table — export Samsung Music playlists to m3u), plus an optional folder picked with «انتخاب پوشهٔ پلی‌لیست‌ها» (Storage Access Framework, searched 4 levels deep) for phones where MediaStore hides playlist files. Playlist files are only read, never written.
+- Each playlist shows a 2×2 cover collage (CoverThumbs), name, song count, total duration and how many entries were not found.
+- In a playlist: Play all, Shuffle; tap a song = play the playlist from that song (queue = playlist, each song once); long-press = Edit tags. The current song is highlighted.
+- The mini player sits at the bottom of the Player screens; tapping it opens Now Playing with synced lyrics.
+- Setting «باز شدن در پلیر» (Open in Player) starts the app on the Player screen.
+- Matching: Arabic yeh/kaf (ي ك ى) and ZWNJ are folded, so CP1256 playlists from Persian Windows ("دريا") find "دریا" on the phone.
+
+Tests: `M3uPlayerTest` (Samsung-style relative export with #EXTINF, Windows separators + CP1256, sdcard aliases / file:// URLs, play order and total duration, m3u-only filter, SAF document id → path, letter folding), Paparazzi `player-playlists` / `player-songs` (`preview-1.41-player.png`, `preview-1.41-player-songs.png`).

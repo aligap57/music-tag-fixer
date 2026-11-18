@@ -111,6 +111,14 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("always_notify", false)
         set(v) { prefs.edit().putBoolean("always_notify", v).apply() }
     /** Request the display's highest refresh rate while Now Playing is open. Default on. */
+    /** Open the app in the Player screen instead of the tag list. */
+    var startInPlayer: Boolean
+        get() = prefs.getBoolean("start_in_player", false)
+        set(v) { prefs.edit().putBoolean("start_in_player", v).apply() }
+    /** Extra folder (SAF tree uri) searched for .m3u / .m3u8 files by the Player screen. */
+    var playlistFolder: String?
+        get() = prefs.getString("player_playlist_folder", null)
+        set(v) { prefs.edit().putString("player_playlist_folder", v).apply() }
     var highRefresh: Boolean
         get() = prefs.getBoolean("player_high_refresh", true)
         set(v) { prefs.edit().putBoolean("player_high_refresh", v).apply() }
@@ -144,6 +152,9 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     val player = TracklistPlayer()
     override fun onCleared() { player.release() }
     val settings = Settings(app)
+    init { if (!browse.playerModeSaved) browse.setPlayerMode(settings.startInPlayer) }
+    val startInPlayer = mutableStateOf(settings.startInPlayer)
+    fun setStartInPlayer(v: Boolean) { startInPlayer.value = v; settings.startInPlayer = v }
     val writeLyrics = mutableStateOf(settings.writeLyrics)
     val writeSylt = mutableStateOf(settings.writeSylt)
     val lrcInField = mutableStateOf(settings.lrcInLyricsField)
@@ -533,6 +544,38 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                 playlistsLoadedFor = list
             } finally { playlistsLoading.value = false }
         }
+    }
+
+    // ---- Player screen: .m3u / .m3u8 files only ----
+    val playerLists = mutableStateOf<List<PlaylistView>>(emptyList())
+    val playerListsLoading = mutableStateOf(false)
+    val playlistFolder = mutableStateOf(settings.playlistFolder)
+    private var playerListsLoadedFor: Pair<List<Song>, String?>? = null
+    private var playerListsJob: Job? = null
+    fun loadPlayerLists(force: Boolean = false) {
+        val list = songs.value
+        val folder = playlistFolder.value
+        val key = list to folder
+        if (!force && playerListsLoadedFor?.let { it.first === list && it.second == folder } == true) return
+        // A newer library / folder replaces a load still in flight (e.g. started before the songs were loaded).
+        playerListsJob?.cancel()
+        playerListsLoading.value = true
+        playerListsJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { PlaylistRepository.loadM3u(getApplication(), list, folder?.let { android.net.Uri.parse(it) }) }.getOrDefault(emptyList())
+            }
+            playerLists.value = result
+            playerListsLoadedFor = key
+            playerListsLoading.value = false
+        }
+    }
+    fun setPlaylistFolder(uri: android.net.Uri?) {
+        val ctx = getApplication<Application>()
+        if (uri != null) runCatching {
+            ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        playlistFolder.value = uri?.toString(); settings.playlistFolder = uri?.toString()
+        loadPlayerLists(force = true)
     }
 
     /**

@@ -433,4 +433,18 @@
     <string name="repair_keep_originals">نسخه‌ی اصلی آهنگ‌های تغییرکرده رو تا ۷ روز نگه دار</string>
     <string name="repair_low_storage">حافظه‌ی گوشی کمه. نگه داشتن نسخه‌ی اصلی به اندازه‌ی خود آهنگ‌ها جا می‌گیره؛ بهتره خاموش بمونه. هر آهنگ قبل از جایگزینی بررسی میشه.</string>
     <string name="repair_rep_not_backed">بدون نگه داشتن نسخه‌ی اصلی: %1$d</string>
+    <string name="player_title">پلیر</string>
+    <string name="player_open">پلیر</string>
+    <string name="player_to_tags">درست کردن تگ‌ها</string>
+    <string name="player_playlist_info">%1$d آهنگ · %2$s</string>
+    <string name="player_missing">%d پیدا نشد</string>
+    <string name="player_play_all">پخش همه</string>
+    <string name="player_shuffle_all">پخش تصادفی</string>
+    <string name="player_empty">هیچ پلی‌لیست .m3u یا .m3u8 روی گوشی پیدا نشد. پلی‌لیست‌هات رو (مثلاً از Samsung Music) به‌صورت .m3u خروجی بگیر، یا پوشه‌ای که توشه رو انتخاب کن.</string>
+    <string name="player_pick_folder">انتخاب پوشهٔ پلی‌لیست‌ها</string>
+    <string name="player_folder">این پوشه هم گشته می‌شود: %s</string>
+    <string name="player_hint">برای پخش روی آهنگ بزن · برای ویرایش تگ‌ها نگه دار</string>
+    <string name="player_playlist_empty">هیچ‌کدام از آهنگ‌های این پلی‌لیست روی گوشی پیدا نشد.</string>
+    <string name="setting_start_player">باز شدن در پلیر</string>
+    <string name="setting_start_player_desc">برنامه به‌جای فهرست آهنگ‌ها با صفحهٔ پلیر (پلی‌لیست‌های .m3u) باز شود.</string>
 </resources>

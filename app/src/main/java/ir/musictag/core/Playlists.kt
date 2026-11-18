@@ -11,6 +11,16 @@ import java.nio.charset.CodingErrorAction
  */
 object Playlists {
     val extensions = setOf("m3u", "m3u8", "pls", "wpl", "xspf")
+    /** The Player screen lists only these. */
+    val m3uExtensions = setOf("m3u", "m3u8")
+    fun isM3u(fileName: String) = fileName.substringAfterLast('.', "").lowercase() in m3uExtensions
+
+    /**
+     * Library song ids of a playlist in play order, each song once (the player queue is keyed by song id), and
+     * the total duration of those songs.
+     */
+    fun playOrder(matches: List<Match>): List<Long> = matches.mapNotNull { it.songId }.distinct()
+    fun totalDurationMs(ids: List<Long>, durationOf: (Long) -> Long?): Long = ids.sumOf { (durationOf(it) ?: 0L).coerceAtLeast(0L) }
     val mimeTypes = setOf("audio/x-mpegurl", "audio/mpegurl", "application/x-mpegurl", "application/vnd.apple.mpegurl",
         "audio/x-scpls", "audio/scpls", "application/vnd.ms-wpl", "application/xspf+xml")
 
@@ -29,6 +39,16 @@ object Playlists {
 
     /** A library song as far as matching is concerned. */
     data class SongRef(val id: Long, val path: String?, val displayName: String, val sizeBytes: Long, val durationMs: Long)
+
+    /** "primary:Music/a.m3u" -> /storage/emulated/0/Music/a.m3u; "1234-ABCD:x" -> /storage/1234-ABCD/x. */
+    fun pathOfDocumentId(docId: String): String? {
+        val colon = docId.indexOf(':')
+        if (colon <= 0) return null
+        val vol = docId.substring(0, colon); val rel = docId.substring(colon + 1).trim('/')
+        val root = if (vol.equals("primary", true)) "/storage/emulated/0" else "/storage/$vol"
+        return if (rel.isEmpty()) root else "$root/$rel"
+    }
+
 
     // ---------- text decoding ----------
 
@@ -204,11 +224,22 @@ object Playlists {
 
     /** The same file under its usual Android aliases (/sdcard, /mnt/sdcard, /storage/self/primary, /storage/emulated/0). */
     fun aliasKey(path: String): String {
-        val p = path.replace('\\', '/')
+        val p = fold(path.replace('\\', '/'))
         val lower = p.lowercase()
         for (prefix in listOf("/storage/emulated/0/", "/storage/self/primary/", "/mnt/sdcard/", "/sdcard/", "/mnt/user/0/primary/"))
             if (lower.startsWith(prefix)) return "/primary/" + p.substring(prefix.length).lowercase()
         return lower
+    }
+
+    /**
+     * Same letter, different code point: Windows-1256 (old Persian Windows) has only the Arabic yeh / kaf, so a playlist
+     * written there says "دريا" for the file "دریا". Also drops zero-width non-joiners some tools strip from names.
+     */
+    fun fold(s: String): String {
+        if (s.none { it in "\u064A\u0649\u0643\u200C" }) return s
+        val b = StringBuilder(s.length)
+        for (c in s) when (c) { '\u064A', '\u0649' -> b.append('\u06CC'); '\u0643' -> b.append('\u06A9'); '\u200C' -> {}; else -> b.append(c) }
+        return b.toString()
     }
 
     // ---------- matching ----------
@@ -225,15 +256,15 @@ object Playlists {
         val byPath = HashMap<String, SongRef>(); val byAlias = HashMap<String, SongRef>(); val byName = HashMap<String, MutableList<SongRef>>()
         for (s in songs) {
             s.path?.let { byPath[it] = s; byAlias[aliasKey(it)] = s }
-            byName.getOrPut((s.path?.substringAfterLast('/') ?: s.displayName).lowercase()) { ArrayList() }.add(s)
+            byName.getOrPut(fold((s.path?.substringAfterLast('/') ?: s.displayName).lowercase())) { ArrayList() }.add(s)
             if (s.path != null && s.displayName.lowercase() != s.path.substringAfterLast('/').lowercase())
-                byName.getOrPut(s.displayName.lowercase()) { ArrayList() }.add(s)
+                byName.getOrPut(fold(s.displayName.lowercase())) { ArrayList() }.add(s)
         }
         return entries.map { e ->
             if (e.isStream) return@map Match(e, null, How.NONE)
             e.candidates.firstNotNullOfOrNull { byPath[it] }?.let { return@map Match(e, it.id, How.PATH) }
             e.candidates.firstNotNullOfOrNull { byAlias[aliasKey(it)] }?.let { return@map Match(e, it.id, How.PATH) }
-            val name = e.fileName?.lowercase() ?: return@map Match(e, null, How.NONE)
+            val name = e.fileName?.lowercase()?.let { fold(it) } ?: return@map Match(e, null, How.NONE)
             val same = byName[name]?.distinctBy { it.id }.orEmpty()
             when {
                 same.isEmpty() -> Match(e, null, How.NONE)

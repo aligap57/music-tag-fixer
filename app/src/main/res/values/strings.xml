@@ -434,4 +434,18 @@
     <string name="repair_keep_originals">Keep the originals of changed songs for 7 days</string>
     <string name="repair_low_storage">Phone storage is low. Keeping originals takes as much space as the songs themselves; better leave it off. Every song is still checked before it is replaced.</string>
     <string name="repair_rep_not_backed">Original not kept: %1$d</string>
+    <string name="player_title">Player</string>
+    <string name="player_open">Player</string>
+    <string name="player_to_tags">Tag fixer</string>
+    <string name="player_playlist_info">%1$d songs · %2$s</string>
+    <string name="player_missing">%d not found</string>
+    <string name="player_play_all">Play all</string>
+    <string name="player_shuffle_all">Shuffle</string>
+    <string name="player_empty">No .m3u or .m3u8 playlist was found on this phone. Export your playlists as .m3u (for example from Samsung Music), or choose the folder they are in.</string>
+    <string name="player_pick_folder">Choose playlist folder</string>
+    <string name="player_folder">Also searching: %s</string>
+    <string name="player_hint">Tap a song to play it · long-press to edit its tags</string>
+    <string name="player_playlist_empty">None of this playlist\'s songs were found on the phone.</string>
+    <string name="setting_start_player">Open in Player</string>
+    <string name="setting_start_player_desc">Start the app on the Player screen (your .m3u playlists) instead of the song list.</string>
 </resources>
