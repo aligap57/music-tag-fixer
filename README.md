@@ -53,6 +53,13 @@ Unit tests (JVM, need network + ffmpeg): `gradle testDebugUnitTest`.
 Source layout: `ir.musictag.core` (pure JVM: signature, resampler, Shazam, iTunes, LRCLIB, tagger)
 and `ir.musictag.app` (MediaCodec decoder, MediaStore access + write permission, Compose UI).
 
+## اگه پلیر کاور رو نشون نداد یا هنگ کرد
+
+بعضی پلیرها مثل jetAudio به‌طور پیش‌فرض کاور رو از فهرست رسانه‌ی گوشی می‌خونن، نه از خود فایل. اگه این فهرست به‌هم ریخته باشه، کاورها نشون داده نمی‌شن و ممکنه پلیر موقع لود کاور هنگ کنه یا ببنده (isn't responding).
+
+- **jetAudio:** تنظیمات ← Misc ← گزینه‌ی **Load Album Art from Tag** رو روشن کن، بعد از تنظیمات اندروید کش jetAudio رو پاک کن (Clear cache).
+- **Samsung Music:** کش برنامه رو پاک کن و گوشی رو ری‌استارت کن.
+
 ## 1.1
 - UI in English (default) and Persian (`values-fa`), switchable in Settings (System / فارسی / English) via
   `AppCompatDelegate.setApplicationLocales`; `locales_config.xml` exposes it in Android 13+ per-app language settings.
