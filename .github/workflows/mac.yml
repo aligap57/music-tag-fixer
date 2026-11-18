@@ -55,6 +55,15 @@ jobs:
           # Keep a pointer to the original path too
           echo "FOUND_DMG=$dmg" >> "$GITHUB_ENV"
 
+      - name: Inspect ffmpeg inside the dmg
+        run: |
+          set -uo pipefail
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/mtfdmg "dist-mac/MusicTagFixer-${MAC_VERSION}-mac-arm64.dmg"
+          ff="/tmp/mtfdmg/Music Tag Fixer.app/Contents/app/resources/ffmpeg"
+          ls -la "$ff"
+          "$ff" -hide_banner -version | head -n 1 || echo "not executable in dmg; the app copies it to Application Support at runtime"
+          hdiutil detach /tmp/mtfdmg
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

@@ -12,8 +12,11 @@ object Ffmpeg {
         if (!resDir.isNullOrBlank()) {
             val bundled = File(resDir, "ffmpeg")
             if (bundled.isFile) {
-                bundled.setExecutable(true, false)
+                if (!bundled.canExecute()) bundled.setExecutable(true, false)
                 if (bundled.canExecute()) return bundled.absolutePath
+                // jpackage drops the executable bit and the app may run from the read-only dmg:
+                // use an executable private copy instead.
+                privateCopy(bundled)?.let { return it }
             }
         }
         System.getenv("FFMPEG")?.takeIf { File(it).isFile }?.let { return it }
@@ -23,6 +26,30 @@ object Ffmpeg {
             if (f.isFile && f.canExecute()) return f.absolutePath
         }
         return null
+    }
+
+    private fun privateCopy(src: File): String? = try {
+        val home = System.getProperty("user.home")
+        val dir = if (System.getProperty("os.name").orEmpty().lowercase().contains("mac"))
+            File(home, "Library/Application Support/Music Tag Fixer/bin")
+        else File(home, ".config/music-tag-fixer/bin")
+        dir.mkdirs()
+        val dest = File(dir, "ffmpeg")
+        if (!(dest.isFile && dest.length() == src.length() && dest.canExecute())) {
+            val tmp = File(dir, "ffmpeg.tmp")
+            // Plain stream copy: no extended attributes (quarantine) are carried over; the code signature
+            // lives inside the binary, so it stays valid.
+            src.inputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            tmp.setExecutable(true, false)
+            if (!tmp.renameTo(dest)) {
+                dest.delete()
+                check(tmp.renameTo(dest)) { "could not place $dest" }
+            }
+        }
+        dest.takeIf { it.canExecute() }?.absolutePath
+    } catch (e: Exception) {
+        System.err.println("ffmpeg private copy failed: $e")
+        null
     }
 
     fun requirePath(): String = path() ?: error(S.ffmpegMissing)

@@ -109,6 +109,23 @@ tasks.matching {
     if (name != "downloadMacFfmpeg") dependsOn(downloadMacFfmpeg)
 }
 
+// The app-resources Sync drops the executable bit (mac-1.0.0 shipped a -rw-r--r-- ffmpeg), so restore it.
+tasks.matching { it.name == "prepareAppResources" }.configureEach {
+    (this as Sync).filesMatching("**/ffmpeg") {
+        permissions { unix("rwxr-xr-x") }
+    }
+}
+
+// jpackage drops it again when building the app image; fix the image too (the app also copies ffmpeg to a
+// private executable location at runtime if needed).
+tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
+    doLast {
+        project.layout.buildDirectory.dir("compose/binaries").get().asFile.walkTopDown()
+            .filter { it.isFile && it.name == "ffmpeg" }
+            .forEach { it.setExecutable(true, false) }
+    }
+}
+
 compose.desktop {
     application {
         mainClass = "ir.musictag.desktop.MainKt"
