@@ -117,7 +117,7 @@ object LyricsTranslateManager {
 
     private suspend fun process(ctx: Context, song: Song, jobMode: Mode, layout: TranslationLayout, lrcField: Boolean): Result {
         val workCopy = try {
-            withContext(Dispatchers.IO) { MusicRepository.copyToCache(ctx, song, "tr-read") }
+            withContext(Dispatchers.IO) { MusicRepository.copyHeadToCache(ctx, song, "tr-read") }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             android.util.Log.w("MusicTagFixer", "lyrics translate read ${song.displayName}: $e")
             return Result.Failed
@@ -184,7 +184,7 @@ object LyricsTranslateManager {
         return try {
             withContext(Dispatchers.IO) {
                 val backup = MusicRepository.copyToCache(ctx, song, "tr-backup")
-                val work = File(backup.parentFile, "tr-work.${song.extension}")
+                val work = MusicRepository.workFor(backup)
                 try {
                     backup.copyTo(work, overwrite = true)
                     Tagger.writeLyricsOnly(work, text, lrcInField)

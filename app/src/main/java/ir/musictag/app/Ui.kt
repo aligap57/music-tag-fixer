@@ -538,6 +538,9 @@ fun MainScreen(vm: MainViewModel) {
     }
 
     if (browse.settingsOpen.value) SettingsDialog(vm) { browse.setSettingsOpen(false) }
+    if (vm.repairDialogOpen.value) RepairDialog(vm)
+    else if (vm.showRepairPrompt.value && songs.isNotEmpty() && !browse.settingsOpen.value) RepairPromptDialog(
+        onRepair = { vm.openRepair() }, onLater = { vm.dismissRepairPrompt() })
     if (browse.traceOpen.value) TraceResultsDialog(vm, songs.filter { it.id in probableIds }) { browse.setTraceOpen(false) }
     confirmRefix?.let { id ->
         AlertDialog(onDismissRequest = { confirmRefix = null },
@@ -1020,6 +1023,14 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
         title = { Text(stringResource(R.string.settings)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.setting_repair), fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.setting_repair_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
+                OutlinedButton(onClick = { onDismiss(); vm.openRepair() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Text(stringResource(R.string.repair_button))
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.setting_language), fontWeight = FontWeight.Bold)
                 val lang = remember { mutableStateOf(currentAppLanguage()) }
                 for ((tag, label) in listOf("" to stringResource(R.string.option_system_language), "fa" to "فارسی", "en" to "English")) {
@@ -1055,6 +1066,14 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                         Text(stringResource(R.string.setting_lrc_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
                     }
                     Switch(checked = vm.lrcInField.value, enabled = vm.writeLyrics.value, onCheckedChange = { vm.setLrcInField(it) })
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.setting_sylt))
+                        Text(stringResource(R.string.setting_sylt_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
+                    }
+                    Switch(checked = vm.writeSylt.value, enabled = vm.writeLyrics.value, onCheckedChange = { vm.setWriteSylt(it) })
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.setting_tr_layout), fontWeight = FontWeight.Bold)

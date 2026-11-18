@@ -74,7 +74,7 @@ object LegacyMarks {
     fun confirm(ctx: Context, song: Song) {
         val marker = FixMarker.now(FixedMarks.appVersion(ctx), FixMarker.TYPE_LEGACY, "trace")
         val backup = MusicRepository.copyToCache(ctx, song, "legacy_backup")
-        val work = File(backup.parentFile, "legacy_work.${song.extension}")
+        val work = MusicRepository.workFor(backup)
         try {
             backup.copyTo(work, overwrite = true)
             Tagger.addMarker(work, marker)

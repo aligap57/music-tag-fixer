@@ -59,7 +59,7 @@ object ITunes {
 
     fun artworkSizes(url: String): List<String> {
         val urls = LinkedHashSet<String>()
-        for (size in listOf(1200, 600, 100)) urls.add(Regex("/\\d+x\\d+[a-z-]*").replaceFirst(url, "/${size}x${size}bb"))
+        for (size in listOf(600, 1200, 100)) urls.add(Regex("/\\d+x\\d+[a-z-]*").replaceFirst(url, "/${size}x${size}bb"))
         urls.add(url)
         return urls.toList()
     }

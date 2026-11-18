@@ -118,6 +118,7 @@ object Id3Chapters {
 
     /** Replaces all CHAP/CTOC frames of the mp3 [file] with [chapters] (rewrites the file). */
     fun write(file: File, chapters: List<Chapter>) {
+        WriteGuard.check(file)
         val tag = readTag(file) ?: throw IllegalStateException("no ID3v2.3/2.4 tag")
         val v = tag.version
         val frames = ByteArrayOutputStream()

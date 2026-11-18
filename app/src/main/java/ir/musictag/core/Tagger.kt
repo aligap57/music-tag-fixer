@@ -23,9 +23,12 @@ object Tagger {
         Logger.getLogger("org.jaudiotagger").level = Level.OFF
     }
 
+    /** Longest title / artist / album / genre text written by a Fix. */
+    const val MAX_TEXT = 120
+
     val supportedExtensions = setOf("mp3", "m4a", "mp4", "flac")
 
-    data class Options(val writeLyrics: Boolean = true, val lrcInLyricsField: Boolean = false, val marker: FixMarker? = null)
+    data class Options(val writeLyrics: Boolean = true, val lrcInLyricsField: Boolean = false, val marker: FixMarker? = null, val writeSylt: Boolean = true)
 
     /** The file's current title / artist / album / year / genre / cover (for the review screen). */
     fun readCurrent(file: File): TrackInfo = try {
@@ -95,6 +98,7 @@ object Tagger {
      * Every other tag (and the ID3 version / ID3v1) is left as it is; the MUSICTAGFIXER marker is not touched.
      */
     fun writeLyricsOnly(file: File, text: String?, lrcInLyricsField: Boolean = false) {
+        WriteGuard.check(file)
         val parsed = text?.let { Lyrics.fromEditor(it) }
         val audio = AudioFileIO.read(file)
         if (audio is MP3File) {
@@ -146,6 +150,7 @@ object Tagger {
      * chapters and every other frame stay as they are; the ID3 version is not converted.
      */
     fun writeTextFields(file: File, fields: TextFields, marker: FixMarker? = null) {
+        WriteGuard.check(file)
         val chapters = if (file.extension.equals("mp3", true)) runCatching { Id3Chapters.read(file) }.getOrDefault(emptyList()) else emptyList()
         val audio = AudioFileIO.read(file)
         val tag: Tag = if (audio is MP3File) {
@@ -169,6 +174,7 @@ object Tagger {
     }
 
     fun write(file: File, info: TrackInfo, options: Options = Options()) {
+        WriteGuard.check(file)
         // jaudiotagger drops chapter titles on save; keep them and write them back afterwards.
         val chapters = if (file.extension.equals("mp3", true)) runCatching { Id3Chapters.read(file) }.getOrDefault(emptyList()) else emptyList()
         writeTags(file, info, options)
@@ -176,6 +182,7 @@ object Tagger {
     }
 
     private fun writeTags(file: File, info: TrackInfo, options: Options) {
+        WriteGuard.check(file)
         val audio = AudioFileIO.read(file)
         val tag: Tag
         if (audio is MP3File) {
@@ -193,7 +200,8 @@ object Tagger {
             tag = audio.tagOrCreateAndSetDefault
         }
         fun set(key: FieldKey, value: String?) {
-            if (!value.isNullOrBlank()) tag.setField(key, value.trim())
+            // Lean text: car stereos (AVRCP) and players receive these fields, so very long ones are cut.
+            if (!value.isNullOrBlank()) tag.setField(key, value.trim().take(MAX_TEXT))
         }
         set(FieldKey.TITLE, info.title)
         set(FieldKey.ARTIST, info.artist)
@@ -217,7 +225,7 @@ object Tagger {
                 tag.setField(FieldKey.LYRICS, lyricsText)
             }
         }
-        if (options.writeLyrics && tag is AbstractID3v2Tag) {
+        if (options.writeLyrics && options.writeSylt && tag is AbstractID3v2Tag) {
             val synced = info.syncedLyrics?.let { Lyrics.parseLrc(it) }.orEmpty()
             if (synced.isNotEmpty()) {
                 tag.removeFrame("SYLT")
@@ -287,6 +295,7 @@ object Tagger {
      * (CHAP/CTOC) for mp3. Title, artist, album and cover of the file are left as they are.
      */
     fun writeTracklist(file: File, result: FullScan.Result, writeLyricsIfEmpty: Boolean = true, marker: FixMarker? = null) {
+        WriteGuard.check(file)
         val text = FullScan.tracklistText(result)
         val audio = AudioFileIO.read(file)
         val tag: Tag = if (audio is MP3File) {
@@ -319,10 +328,42 @@ object Tagger {
     }
 
     /**
+     * Replaces an oversized embedded cover by a normalized one (one front-cover picture, within [CoverPolicy]).
+     * Every other tag, the lyrics and the audio stay as they are. False = nothing to shrink.
+     */
+    fun shrinkCover(file: File, normalizer: CoverNormalizer): Boolean {
+        WriteGuard.check(file)
+        val chapters = if (file.extension.equals("mp3", true)) runCatching { Id3Chapters.read(file) }.getOrDefault(emptyList()) else emptyList()
+        val audio = AudioFileIO.read(file)
+        val tag: Tag = (if (audio is MP3File) audio.iD3v2Tag else audio.tag) ?: return false
+        val arts = tag.artworkList
+        if (arts.isEmpty()) return false
+        val first = arts.firstOrNull { it.pictureType == 3 } ?: arts.first()
+        val data = first.binaryData ?: return false
+        val normalized = normalizer.normalize(data) ?: return false
+        if (arts.size == 1 && normalized.first.contentEquals(data)) return false
+        val cover = normalized.first
+        tag.deleteArtworkField()
+        val art = ArtworkFactory.getNew()
+        art.binaryData = cover
+        art.mimeType = normalized.second
+        art.description = ""
+        art.pictureType = 3
+        if (tag is org.jaudiotagger.tag.flac.FlacTag) {
+            val (w, h) = ImageSize.of(cover)
+            tag.setField(tag.createArtworkField(cover, 3, art.mimeType, "", w, h, 24, 0))
+        } else tag.setField(art)
+        if (audio is MP3File) audio.save() else audio.commit()
+        if (chapters.isNotEmpty()) Id3Chapters.write(file, chapters)
+        return true
+    }
+
+    /**
      * Adds only the marker (Trace scan confirmation): every other frame/field and the tag version stay as they are;
      * mp3 chapters are written back because jaudiotagger drops their titles on save.
      */
     fun addMarker(file: File, marker: FixMarker) {
+        WriteGuard.check(file)
         val chapters = if (file.extension.equals("mp3", true)) runCatching { Id3Chapters.read(file) }.getOrDefault(emptyList()) else emptyList()
         val audio = AudioFileIO.read(file)
         val tag: Tag = if (audio is MP3File) {

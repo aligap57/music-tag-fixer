@@ -134,7 +134,7 @@ object LyricsConvertManager {
 
     private suspend fun process(ctx: Context, song: Song, convertMode: Mode, lrcField: Boolean): Result {
         val workCopy = try {
-            withContext(Dispatchers.IO) { MusicRepository.copyToCache(ctx, song, "lrc-read") }
+            withContext(Dispatchers.IO) { MusicRepository.copyHeadToCache(ctx, song, "lrc-read") }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             android.util.Log.w("MusicTagFixer", "lyrics convert read ${song.displayName}: $e")
             return Result.Failed
@@ -221,7 +221,7 @@ object LyricsConvertManager {
         return try {
             withContext(Dispatchers.IO) {
                 val backup = MusicRepository.copyToCache(ctx, song, "lrc-backup")
-                val work = File(backup.parentFile, "lrc-work.${song.extension}")
+                val work = MusicRepository.workFor(backup)
                 try {
                     backup.copyTo(work, overwrite = true)
                     Tagger.writeLyricsOnly(work, text, lrcInField)

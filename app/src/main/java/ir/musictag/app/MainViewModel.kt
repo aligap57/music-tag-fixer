@@ -96,6 +96,14 @@ class Settings(context: Context) {
     var fullScanLong: Boolean
         get() = prefs.getBoolean("full_scan_long", false)
         set(v) { prefs.edit().putBoolean("full_scan_long", v).apply() }
+    /** True once the one-time "repair your files" prompt of 1.38 was shown. */
+    var repairPromptSeen: Boolean
+        get() = prefs.getBoolean("repair_prompt_seen", false)
+        set(v) { prefs.edit().putBoolean("repair_prompt_seen", v).apply() }
+    /** Write the time-synced lyrics frame (SYLT) next to the lyrics text. */
+    var writeSylt: Boolean
+        get() = prefs.getBoolean("write_sylt", true)
+        set(v) { prefs.edit().putBoolean("write_sylt", v).apply() }
     var showSounds: Boolean
         get() = prefs.getBoolean("show_sounds", false)
         set(v) { prefs.edit().putBoolean("show_sounds", v).apply() }
@@ -137,6 +145,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     override fun onCleared() { player.release() }
     val settings = Settings(app)
     val writeLyrics = mutableStateOf(settings.writeLyrics)
+    val writeSylt = mutableStateOf(settings.writeSylt)
     val lrcInField = mutableStateOf(settings.lrcInLyricsField)
     val translateLayout = mutableStateOf(settings.translateLayout)
     val alwaysNotify = mutableStateOf(settings.alwaysNotify)
@@ -209,6 +218,13 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     private var preparing = false
 
     init {
+        // A song left half-written by a crash is put back; stale work files are removed.
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            runCatching { WriteJournal.cleanWorkDir(ctx) }
+            val rec = runCatching { WriteJournal.recover(ctx) }.getOrNull()
+            if (rec != null && rec.restored > 0) message.value = UiMessage(R.string.msg_journal_restored)
+        }
         ReviewStore.load(getApplication())
         MixMarks.load(getApplication())
         RejectedMarks.load(getApplication())
@@ -225,6 +241,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
         }
     }
 
+    fun setWriteSylt(v: Boolean) { writeSylt.value = v; settings.writeSylt = v }
     fun setWriteLyrics(v: Boolean) { writeLyrics.value = v; settings.writeLyrics = v }
     fun setLrcInField(v: Boolean) { lrcInField.value = v; settings.lrcInLyricsField = v }
     fun setTranslateLayout(v: ir.musictag.core.TranslationLayout) { translateLayout.value = v; settings.translateLayout = v }
@@ -273,7 +290,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
         return d.await()
     }
 
-    fun stop() { BatchManager.stop(); LyricsConvertManager.stop(); LyricsTranslateManager.stop() }
+    fun stop() { BatchManager.stop(); LyricsConvertManager.stop(); LyricsTranslateManager.stop(); stopRepair() }
 
     fun convertLyricsBulk(songs: List<Song>, mode: LyricsConvertManager.Mode) {
         val targets = songs.distinctBy { it.id }
@@ -297,8 +314,55 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
 
     fun stopLyricsConvert() { LyricsConvertManager.stop() }
 
+    // ---- Repair all ----
+    val repairDialogOpen = mutableStateOf(false)
+    /** The one-time prompt after updating to 1.38. */
+    val showRepairPrompt = mutableStateOf(!settings.repairPromptSeen)
+    private var repairScanJob: kotlinx.coroutines.Job? = null
+
+    fun dismissRepairPrompt() { showRepairPrompt.value = false; settings.repairPromptSeen = true }
+    fun openRepair() { dismissRepairPrompt(); repairDialogOpen.value = true }
+    fun closeRepair() { repairDialogOpen.value = false; if (!RepairManager.running) RepairManager.reset() }
+
+    /** Scans every song (read-only), asks for write consent for the fixable ones, then the service repairs them. */
+    fun startRepair() {
+        if (RepairManager.running || BatchManager.running.value || LyricsConvertManager.running.value || LyricsTranslateManager.running.value) {
+            message.value = UiMessage(R.string.msg_lyrics_convert_busy)
+            return
+        }
+        repairScanJob = viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val all = withContext(Dispatchers.IO) { try { MusicRepository.load(ctx, includeSounds = true) } catch (e: Exception) { emptyList() } }
+            RepairManager.scan(ctx, all)
+            if (RepairManager.phase.value != RepairManager.Phase.READY) return@launch
+            // Songs with a half-finished earlier write need consent too (the repair run puts them back first).
+            val journalIds = withContext(Dispatchers.IO) { WriteJournal.entries(ctx).map { it.songId }.toSet() }
+            val targets = (RepairManager.pending.map { it.song } + all.filter { it.id in journalIds }).distinctBy { it.id }
+            if (!ensureWriteConsent(targets)) {
+                RepairManager.reset()
+                message.value = UiMessage(R.string.msg_no_write_permission)
+                return@launch
+            }
+            BatchService.start(ctx)
+        }
+    }
+
+    fun stopRepair() {
+        repairScanJob?.cancel()
+        RepairManager.stop()
+    }
+
+    /** After the report: keep or delete the kept originals. */
+    fun finishRepair(deleteOriginals: Boolean) {
+        val ctx = getApplication<Application>()
+        if (deleteOriginals) viewModelScope.launch(Dispatchers.IO) { RepairManager.deleteBackups(ctx) }
+        repairDialogOpen.value = false
+        RepairManager.reset()
+        reload()
+    }
+
     fun backgroundJobRunning() =
-        BatchManager.running.value || LyricsConvertManager.running.value || LyricsTranslateManager.running.value
+        BatchManager.running.value || LyricsConvertManager.running.value || LyricsTranslateManager.running.value || RepairManager.running
 
     fun translateLyricsBulk(songs: List<Song>, mode: LyricsTranslateManager.Mode) {
         val targets = songs.distinctBy { it.id }
@@ -498,7 +562,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     private suspend fun writeLyricsFile(song: Song, text: String?, lrcInField: Boolean) {
         val ctx = getApplication<Application>()
         val backup = MusicRepository.copyToCache(ctx, song, "backup")
-        val work = File(backup.parentFile, "work.${song.extension}")
+        val work = MusicRepository.workFor(backup)
         try {
             backup.copyTo(work, overwrite = true)
             ir.musictag.core.Tagger.writeLyricsOnly(work, text, lrcInField)
@@ -748,7 +812,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                 val marker = ir.musictag.core.FixMarker.now(version, ir.musictag.core.FixMarker.TYPE_TAG, "Manual")
                 withContext(Dispatchers.IO) {
                     val backup = MusicRepository.copyToCache(ctx, song, "backup")
-                    val work = File(backup.parentFile, "work.${song.extension}")
+                    val work = MusicRepository.workFor(backup)
                     try {
                         backup.copyTo(work, overwrite = true)
                         ir.musictag.core.Tagger.writeTextFields(work, fields, marker)
@@ -796,7 +860,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                 val ctx = getApplication<Application>()
                 if (!ensureWriteConsent(list.map { it.first })) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
                 val version = FixedMarks.appVersion(ctx)
-                val options = ir.musictag.core.Tagger.Options(settings.writeLyrics, settings.lrcInLyricsField)
+                val options = ir.musictag.core.Tagger.Options(settings.writeLyrics, settings.lrcInLyricsField, writeSylt = settings.writeSylt)
                 var ok = 0; var failed = 0
                 for ((song, idx) in list) {
                     val e = ReviewStore.entries[song.id] ?: continue
@@ -808,7 +872,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                                 AndroidCoverNormalizer.normalize(bytes)?.let { info.coverData = it.first; info.coverMime = it.second }
                             }
                             val backup = MusicRepository.copyToCache(ctx, song, "backup")
-                            val work = File(backup.parentFile, "work.${song.extension}")
+                            val work = MusicRepository.workFor(backup)
                             try {
                                 backup.copyTo(work, overwrite = true)
                                 ir.musictag.core.Tagger.write(work, info, options.copy(

@@ -189,7 +189,7 @@ object BatchManager {
         val settings = Settings(ctx)
         ir.musictag.core.ShazamSampler.maxSamplesPerSong = settings.shazamMaxSamples
         val version = FixedMarks.appVersion(ctx)
-        val options = Tagger.Options(settings.writeLyrics, settings.lrcInLyricsField)
+        val options = Tagger.Options(settings.writeLyrics, settings.lrcInLyricsField, writeSylt = settings.writeSylt)
         var fixed = 0; var notFound = 0; var failed = 0; var review = 0; var mixes = 0; var checkIt = 0
         MixMarks.load(ctx)
         ReviewStore.load(ctx)
@@ -288,6 +288,8 @@ object BatchManager {
         status[song.id] = SongStatus.Working(R.string.step_identifying)
         val report = ir.musictag.core.RecognitionReport()
         return try {
+            // A song whose real format does not match its extension is never touched (its start would be cut off).
+            blockingCancellable { _ -> MusicRepository.checkWritable(ctx, song) }
             // Recognition + enrichment + tagging a private copy: fully cancellable.
             val prepared = blockingCancellable { _ -> prepare(ctx, song, keys, options, report, version, longFile) }
                 ?: return if (report.probablyMix) { MixMarks.mark(ctx, song); SongStatus.ProbablyMix(report.shazamSamples, report.attempts.toList()) }
@@ -335,6 +337,7 @@ object BatchManager {
         val name = currentName.value
         fun show(text: String) { detail.value = text; onProgress?.invoke(index, total, "$text · $name") }
         return try {
+            blockingCancellable { _ -> MusicRepository.checkWritable(ctx, song) }
             val prepared = blockingCancellable { _ ->
                 val audio = object : ir.musictag.core.AudioSource {
                     override fun window16k(position: Double): ShortArray? = null
@@ -363,7 +366,7 @@ object BatchManager {
                 }
                 status[song.id] = SongStatus.Working(R.string.step_writing)
                 val backup = MusicRepository.copyToCache(ctx, song, "backup")
-                val work = File(backup.parentFile, "work.${song.extension}")
+                val work = MusicRepository.workFor(backup)
                 try {
                     backup.copyTo(work, overwrite = true)
                     ir.musictag.core.Tagger.writeTracklist(work, result,
@@ -459,7 +462,7 @@ object BatchManager {
         CancelToken.checkCurrent()
         if (outcome.needsReview) {
             val current = runCatching {
-                val copy = MusicRepository.copyToCache(ctx, song, "review")
+                val copy = MusicRepository.copyHeadToCache(ctx, song, "review")
                 try { Tagger.readCurrent(copy) } finally { copy.delete() }
             }.getOrDefault(ir.musictag.core.TrackInfo())
             if (current.title == null) current.title = song.title
@@ -472,7 +475,7 @@ object BatchManager {
         }
         val info = outcome.info
         val backup = MusicRepository.copyToCache(ctx, song, "backup")
-        val work = File(backup.parentFile, "work.${song.extension}")
+        val work = MusicRepository.workFor(backup)
         try {
             backup.copyTo(work, overwrite = true)
             Tagger.write(work, info, options.copy(marker = ir.musictag.core.FixMarker.now(version, ir.musictag.core.FixMarker.TYPE_TAG, info.source)))

@@ -104,6 +104,11 @@ object Notifications {
 
     /** Re-posts the progress notification with the current state (after a swipe, or on each update). */
     fun repostProgress(context: Context) {
+        if (RepairManager.phase.value == RepairManager.Phase.REPAIRING) {
+            val (done, total) = RepairManager.progress.value
+            post(context, ID_PROGRESS, repairProgress(context, done, total, RepairManager.currentName.value))
+            return
+        }
         if (LyricsTranslateManager.running.value) {
             val (done, total) = LyricsTranslateManager.progress.value
             post(context, ID_PROGRESS, translateProgress(context, done, total, LyricsTranslateManager.currentName.value, LyricsTranslateManager.mode.value))
@@ -126,6 +131,46 @@ object Notifications {
             (if (s.needsReview > 0) " · " + r.getString(R.string.summary_needs_review, s.needsReview) else "") +
             (if (s.probablyMix > 0) " · " + r.getString(R.string.summary_probably_mix, s.probablyMix) else "") +
             (if (s.checkIt > 0) " · " + r.getString(R.string.summary_check_it, s.checkIt) else "")
+        return NotificationCompat.Builder(context, CHANNEL_DONE)
+            .setSmallIcon(R.drawable.ic_stat_music)
+            .setContentTitle(title).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true).setContentIntent(openApp(context, 0))
+            .build()
+    }
+
+    fun repairProgress(context: Context, done: Int, total: Int, name: String?): Notification {
+        val r = localized(context)
+        val stop = PendingIntent.getService(context, 1,
+            Intent(context, BatchService::class.java).setAction(BatchService.ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return sticky(NotificationCompat.Builder(context, CHANNEL_PROGRESS)
+            .setSmallIcon(R.drawable.ic_stat_music)
+            .setContentTitle(r.getString(R.string.notif_repair_progress_title, done, total))
+            .setContentText(name ?: r.getString(R.string.notif_starting))
+            .setProgress(total, done, total == 0)
+            .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(openApp(context, 0))
+            .setDeleteIntent(broadcast(context, 10, ACTION_PROGRESS_DELETED))
+            .addAction(0, r.getString(R.string.stop), stop)
+            .build())
+    }
+
+    fun repairSummaryText(r: android.content.res.Resources, s: RepairManager.Report): String {
+        val parts = ArrayList<String>()
+        parts.add(r.getString(R.string.repair_sum_repaired, s.repaired))
+        if (s.unrecoverable.isNotEmpty()) parts.add(r.getString(R.string.repair_sum_unrecoverable, s.unrecoverable.size))
+        if (s.wrongExtension.isNotEmpty()) parts.add(r.getString(R.string.repair_sum_wrong_ext, s.wrongExtension.size))
+        if (s.failed.isNotEmpty()) parts.add(r.getString(R.string.repair_sum_failed, s.failed.size))
+        return parts.joinToString(" · ")
+    }
+
+    fun repairDone(context: Context, s: RepairManager.Report): Notification {
+        val r = localized(context)
+        val title = r.getString(if (s.stopped) R.string.notif_stopped_title else R.string.notif_repair_done_title)
+        val text = repairSummaryText(r, s)
         return NotificationCompat.Builder(context, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_stat_music)
             .setContentTitle(title).setContentText(text)

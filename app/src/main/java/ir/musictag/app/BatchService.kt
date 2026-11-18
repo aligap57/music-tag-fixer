@@ -23,6 +23,7 @@ class BatchService : Service() {
             BatchManager.stop()
             LyricsConvertManager.stop()
             LyricsTranslateManager.stop()
+            RepairManager.stop()
             if (!anyJobRunning()) stopSelfNow()
             return START_NOT_STICKY
         }
@@ -34,7 +35,9 @@ class BatchService : Service() {
         Notifications.createChannels(this)
         val translateJob = LyricsTranslateManager.wantsStart() || LyricsTranslateManager.running.value
         val convertJob = LyricsConvertManager.wantsStart() || LyricsConvertManager.running.value
+        val repairJob = RepairManager.wantsStart() || RepairManager.phase.value == RepairManager.Phase.REPAIRING
         val n: Notification = when {
+            repairJob -> Notifications.repairProgress(this, 0, RepairManager.pending.size.coerceAtLeast(RepairManager.progress.value.second), null)
             translateJob -> Notifications.translateProgress(
                 this, 0,
                 LyricsTranslateManager.pending.size.coerceAtLeast(LyricsTranslateManager.progress.value.second),
@@ -58,6 +61,19 @@ class BatchService : Service() {
         NotificationManagerCompat.from(this).cancel(Notifications.ID_IDLE)
         val app = applicationContext
         when {
+            repairJob -> {
+                RepairManager.onProgress = { done, total, name ->
+                    Notifications.post(app, Notifications.ID_PROGRESS, Notifications.repairProgress(app, done, total, name))
+                }
+                RepairManager.onFinished = { report ->
+                    Notifications.post(app, Notifications.ID_DONE, Notifications.repairDone(app, report))
+                    stopSelfNow()
+                    Notifications.refreshIdle(app)
+                }
+                if (!RepairManager.start(this) && RepairManager.phase.value != RepairManager.Phase.REPAIRING) {
+                    stopSelfNow(); Notifications.refreshIdle(app)
+                }
+            }
             translateJob -> {
                 LyricsTranslateManager.onProgress = { done, total, name ->
                     Notifications.post(app, Notifications.ID_PROGRESS,
@@ -114,6 +130,8 @@ class BatchService : Service() {
         LyricsConvertManager.onFinished = null
         LyricsTranslateManager.onProgress = null
         LyricsTranslateManager.onFinished = null
+        RepairManager.onProgress = null
+        RepairManager.onFinished = null
         releaseWakeLock()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -129,6 +147,7 @@ class BatchService : Service() {
         BatchManager.stop()
         LyricsConvertManager.stop()
         LyricsTranslateManager.stop()
+        RepairManager.stop()
     }
 
     private fun releaseWakeLock() {
@@ -151,7 +170,8 @@ class BatchService : Service() {
         const val ACTION_RESUME = "ir.musictag.app.RESUME"
 
         fun anyJobRunning() =
-            BatchManager.running.value || LyricsConvertManager.running.value || LyricsTranslateManager.running.value
+            BatchManager.running.value || LyricsConvertManager.running.value || LyricsTranslateManager.running.value ||
+                RepairManager.phase.value == RepairManager.Phase.REPAIRING
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, BatchService::class.java))

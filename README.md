@@ -11,6 +11,7 @@
 - گرفتن متن آهنگ، هم معمولی هم زمان‌دار (LRC)، با ترجمه‌ی فارسی زیر هر خط
 - پخش‌کننده‌ی داخلی با نمایش متن همگام، تنظیم اندازه‌ی فونت و تنظیم جلو/عقب زمان متن
 - فاصله‌ی هوشمند بین درخواست‌ها تا به محدودیت Shazam نخوره
+- «تعمیر همه» در تنظیمات: کاورهای خیلی بزرگ آهنگ‌های قبلاً درست‌شده رو کوچیک می‌کنه (که پلیرها کرش نکنن) و فایل‌هایی رو که پسوندشون با فرمت واقعی‌شون نمی‌خونه بررسی می‌کنه
 - بدون نیاز به سرویس‌های گوگل یا سرور؛ برای کار معمولی کلید API لازم نیست
 
 **سرویس‌های شناسایی اضافه (اختیاری):**
@@ -660,3 +661,12 @@ Song list rows show the track's embedded cover art instead of a star.
   cover still use the star icon. The thumbnail refreshes after tags or the cover
   are written.
 
+## 1.38 (versionCode 39)
+
+Crash hardening for players after tags were fixed, plus a one-tap repair.
+
+- Covers written by a Fix are capped at 600 px / 150 KB baseline JPEG (was ~1200 px, 300 KB+), titles and other text are capped at 120 characters, and the player hands MediaSession a small cover only.
+- New "Repair all" (Settings): shrinks oversized or progressive covers of already-fixed files in place, keeping every other tag, the lyrics and the audio untouched; rebuilds ADTS streams that lost their start; lists what cannot be recovered. Originals are kept as backups until you confirm.
+- The real format is detected from the file bytes; files whose extension does not match (e.g. m4a named .mp3) are refused instead of being corrupted.
+- Writes are verified (audio payload fingerprint), serialized with a global lock, use unique temp files, are journaled for crash recovery, and MediaStore rescans are batched.
+- New setting to turn the synced-lyrics (SYLT) frame off.

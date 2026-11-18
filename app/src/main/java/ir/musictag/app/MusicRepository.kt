@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import ir.musictag.core.CoverNormalizer
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 
 data class Song(
     val id: Long,
@@ -102,71 +103,194 @@ object MusicRepository {
         return songs
     }
 
-    /** Copies the song into a private working file. */
+    private val nonce = java.util.concurrent.atomic.AtomicLong()
+
+    /** Copies the song into a private working file with a name nobody else uses (song id + counter). */
     fun copyToCache(context: Context, song: Song, name: String): File {
         val dir = File(context.cacheDir, "work").apply { mkdirs() }
-        val f = File(dir, "$name.${song.extension}")
+        val f = File(dir, "$name-${song.id}-${nonce.incrementAndGet()}.${song.extension}")
         context.contentResolver.openInputStream(song.uri)!!.use { input -> f.outputStream().use { input.copyTo(it) } }
         return f
     }
 
-    /** Overwrites the original with [tagged]; restores [backup] if that fails part-way. */
-    fun writeBack(context: Context, song: Song, tagged: File, backup: File) {
-        // If this song is playing, switch the player to a cache snapshot first so
-        // truncating the original ("wt") cannot cut off the decoder mid-track.
-        Playback.prepareWrite(context, song)
-        try {
-        fun writeFrom(src: File) {
-            val legacyFile = song.path?.let { File(it) }
-            if (Build.VERSION.SDK_INT <= 29 && legacyFile != null && legacyFile.canWrite()) {
-                src.inputStream().use { input -> legacyFile.outputStream().use { input.copyTo(it) } }
-            } else {
-                val out = context.contentResolver.openOutputStream(song.uri, "wt")
-                    ?: throw IllegalStateException("cannot open output")
-                out.use { o -> src.inputStream().use { it.copyTo(o) } }
+    /**
+     * Copies just the start of the song, enough to read its tags: for an mp3 the ID3 tag plus some audio, for
+     * other formats the whole file. Saves reading and copying whole songs only to look at their tags.
+     */
+    fun copyHeadToCache(context: Context, song: Song, name: String): File {
+        if (song.extension != "mp3") return copyToCache(context, song, name)
+        val dir = File(context.cacheDir, "work").apply { mkdirs() }
+        val f = File(dir, "$name-${song.id}-${nonce.incrementAndGet()}.${song.extension}")
+        val tagLen = context.contentResolver.openInputStream(song.uri)!!.use { ir.musictag.core.AudioFormat.detect(it, song.sizeBytes).tagLen }
+        val want = tagLen + 192 * 1024
+        context.contentResolver.openInputStream(song.uri)!!.use { input ->
+            f.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                var left = want
+                while (left > 0) {
+                    val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    left -= n
+                }
             }
         }
-        try {
-            writeFrom(tagged)
-        } catch (e: Exception) {
-            if (e is SecurityException) throw e
-            try { writeFrom(backup) } catch (_: Exception) {}
-            throw e
+        return f
+    }
+
+    /** The tagged-copy name that belongs to [backup] (same song, same extension, never shared with another job). */
+    fun workFor(backup: File): File = File(backup.parentFile, "w-" + backup.name)
+
+    /**
+     * Refuses a song whose real content does not match its extension, before any network or copy work is spent
+     * on it: tag writers choose their code from the extension and would cut the start off an M4A/AAC named ".mp3".
+     */
+    fun checkWritable(context: Context, song: Song) {
+        val kind = context.contentResolver.openInputStream(song.uri)!!.use { ir.musictag.core.AudioFormat.detect(it, song.sizeBytes) }
+        val expected = ir.musictag.core.AudioFormat.expectedKind(song.extension)
+        if (expected == null || kind.kind != expected) throw ir.musictag.core.FormatMismatchException(song.extension, kind.kind, expected)
+    }
+
+    /** Writes [src] over the song, cut to size first; flushed to storage before returning. */
+    fun overwrite(context: Context, uri: Uri, legacyFile: File?, src: File) {
+        if (legacyFile != null && Build.VERSION.SDK_INT <= 29 && legacyFile.canWrite()) {
+            java.io.FileOutputStream(legacyFile).use { out ->
+                src.inputStream().use { it.copyTo(out) }
+                out.flush()
+                try { out.fd.sync() } catch (_: Exception) { }
+            }
+            return
         }
-        rescan(context, song)
-        CoverThumbs.invalidate(song)
-        } finally {
-            Playback.afterWrite(context, song)
+        val pfd = context.contentResolver.openFileDescriptor(uri, "wt") ?: throw IllegalStateException("cannot open output")
+        pfd.use {
+            java.io.FileOutputStream(it.fileDescriptor).use { out ->
+                src.inputStream().use { input -> input.copyTo(out) }
+                out.flush()
+                try { out.fd.sync() } catch (_: Exception) { } // not every provider can sync
+            }
         }
     }
 
+    private fun readBack(context: Context, uri: Uri) =
+        context.contentResolver.openInputStream(uri)?.use { ir.musictag.core.AudioPayload.whole(it) }
+
+    /**
+     * Overwrites the original with [tagged]. Everything that can go wrong is checked: before touching the song
+     * ([tagged] must have the same format and the same audio bytes as [backup]) and after (the song is read back
+     * and must equal [tagged]). On any failure the original is put back from [backup] and read back again; if even
+     * that fails the backup is kept in private storage and a record remains so the next start can finish the job.
+     * [allowFormatChange]: repair of a damaged file, which keeps its format but may not match its extension.
+     */
+    fun writeBack(context: Context, song: Song, tagged: File, backup: File, allowFormatChange: Boolean = false) {
+        WriteLock.hold {
+            if (allowFormatChange) {
+                val a = ir.musictag.core.AudioFormat.detect(backup)
+                val b = ir.musictag.core.AudioFormat.detect(tagged)
+                if (a.kind != b.kind) throw ir.musictag.core.AudioChangedException("format changed ${a.kind} -> ${b.kind}")
+                val pa = ir.musictag.core.AudioPayload.of(backup, a)
+                if (pa == null || pa != ir.musictag.core.AudioPayload.of(tagged, b)) throw ir.musictag.core.AudioChangedException("audio bytes differ")
+            } else {
+                ir.musictag.core.WriteGuard.checkWritten(backup, tagged, song.extension)
+            }
+            val newFp = ir.musictag.core.AudioPayload.whole(tagged)
+            val oldFp = ir.musictag.core.AudioPayload.whole(backup)
+            val legacyFile = song.path?.let { File(it) }
+            // If this song is playing, switch the player to a cache snapshot first so
+            // truncating the original ("wt") cannot cut off the decoder mid-track.
+            Playback.prepareWrite(context, song)
+            try {
+                val journal = WriteJournal.begin(context, song, backup, newFp, oldFp)
+                try {
+                    overwrite(context, song.uri, legacyFile, tagged)
+                    val check = readBack(context, song.uri)
+                    if (check != newFp) throw IOException("the written song did not read back as written ($check)")
+                } catch (e: Exception) {
+                    if (e is SecurityException) { WriteJournal.finish(context, journal); throw e } // nothing was opened or cut
+                    restore(context, song, legacyFile, backup, oldFp, journal, e) // throws RestoreFailedException if it cannot
+                    WriteJournal.finish(context, journal)
+                    throw e
+                }
+                WriteJournal.finish(context, journal)
+                rescan(context, song)
+                CoverThumbs.invalidate(song)
+            } finally {
+                Playback.afterWrite(context, song)
+            }
+        }
+    }
+
+    private fun restore(context: Context, song: Song, legacyFile: File?, backup: File, oldFp: ir.musictag.core.AudioPayload.Fp,
+                        journal: WriteJournal.Entry, cause: Throwable) {
+        var lastError: Throwable? = null
+        repeat(3) { attempt ->
+            try {
+                overwrite(context, song.uri, legacyFile, backup)
+                if (readBack(context, song.uri) == oldFp) return
+                lastError = IOException("restored file does not read back")
+            } catch (e: Exception) { lastError = e }
+            try { Thread.sleep(300L * (attempt + 1)) } catch (_: InterruptedException) { }
+        }
+        val rescue = WriteJournal.keepRescue(context, journal, backup)
+        throw RestoreFailedException(rescue, lastError ?: cause)
+    }
+
+    /** MediaStore is told about the change now; the file scan is batched (see [RescanQueue]). */
     fun rescan(context: Context, song: Song) {
         val path = song.path
-        if (path != null) {
-            MediaScannerConnection.scanFile(context, arrayOf(path), song.mime?.let { arrayOf(it) }, null)
-        }
+        if (path != null) RescanQueue.add(context, path, song.mime)
         context.contentResolver.notifyChange(song.uri, null)
     }
 }
 
-/** Keeps covers as JPEG/PNG under 2 MB, re-encoding larger or other images (like pipeline.py). */
+/**
+ * Keeps an embedded cover small: a JPEG/PNG of at most [ir.musictag.core.CoverPolicy.MAX_SIDE] px and
+ * [ir.musictag.core.CoverPolicy.MAX_BYTES] stays as it is, anything else is re-encoded as a JPEG within those limits.
+ * Huge covers made some players run out of memory while decoding the tag.
+ */
 object AndroidCoverNormalizer : CoverNormalizer {
-    private const val MAX = 2 * 1024 * 1024
     override fun normalize(data: ByteArray): Pair<ByteArray, String>? {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, opts)
         if (opts.outWidth <= 0) return null
         val mime = opts.outMimeType
-        if (data.size <= MAX && (mime == "image/jpeg" || mime == "image/png")) return data to mime
+        if (ir.musictag.core.CoverPolicy.fits(data)) return data to ir.musictag.core.ImageInfo.of(data).mime!!
         var sample = 1
-        while (maxOf(opts.outWidth, opts.outHeight) / sample > 1200) sample *= 2
-        val bmp = BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        var q = 90
-        while (q >= 50) {
+        val target = ir.musictag.core.CoverPolicy.MAX_SIDE
+        while (maxOf(opts.outWidth, opts.outHeight) / (sample * 2) >= target) sample *= 2
+        val decoded = BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        var side = minOf(target, maxOf(decoded.width, decoded.height))
+        while (side >= 300) {
+            val scale = side.toFloat() / maxOf(decoded.width, decoded.height)
+            val w = maxOf(1, (decoded.width * scale).toInt())
+            val h = maxOf(1, (decoded.height * scale).toInt())
+            // JPEG has no transparency: paint on white so transparent PNG covers do not turn black.
+            val flat = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(flat).apply {
+                drawColor(android.graphics.Color.WHITE)
+                drawBitmap(decoded, null, android.graphics.Rect(0, 0, w, h), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            }
+            var q = 88
+            while (q >= 50) {
+                val bos = ByteArrayOutputStream()
+                flat.compress(Bitmap.CompressFormat.JPEG, q, bos)
+                if (bos.size() <= ir.musictag.core.CoverPolicy.MAX_BYTES) { flat.recycle(); return bos.toByteArray() to "image/jpeg" }
+                q -= 8
+            }
+            flat.recycle()
+            side = side * 3 / 4
+        }
+        return null
+    }
+
+    /** A JPEG of at most [maxSide] px and about [maxBytes] bytes, for places that must not carry the full picture (media session metadata). */
+    fun small(data: ByteArray, maxSide: Int = 512, maxBytes: Int = 150 * 1024): ByteArray? {
+        val bmp = thumbnail(data, maxSide) ?: return null
+        var q = 85
+        while (q >= 40) {
             val bos = ByteArrayOutputStream()
             bmp.compress(Bitmap.CompressFormat.JPEG, q, bos)
-            if (bos.size() <= MAX) return bos.toByteArray() to "image/jpeg"
-            q -= 10
+            if (bos.size() <= maxBytes) return bos.toByteArray()
+            q -= 15
         }
         return null
     }

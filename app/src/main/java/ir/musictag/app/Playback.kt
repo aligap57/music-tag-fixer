@@ -335,7 +335,7 @@ object Playback {
     )
 
     private fun loadDisplaySync(context: Context, song: Song): Display {
-        val copy = MusicRepository.copyToCache(context, song, "play-meta")
+        val copy = MusicRepository.copyHeadToCache(context, song, "play-meta")
         try {
             val info = Tagger.readCurrent(copy)
             val state = Tagger.readLyricsState(copy)
@@ -347,7 +347,7 @@ object Playback {
                 artist = info.artist ?: song.artist?.takeIf { it != "<unknown>" }.orEmpty(),
                 album = info.album ?: song.album.orEmpty(),
                 cover = decodeCover(bytes),
-                artBytes = bytes,
+                artBytes = bytes?.let { AndroidCoverNormalizer.small(it) },
                 groups = groups,
             )
         } finally {
