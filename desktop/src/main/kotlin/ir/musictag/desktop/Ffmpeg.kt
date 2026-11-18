@@ -29,6 +29,44 @@ object Ffmpeg {
 
     fun available(): Boolean = path() != null
 
+    @Volatile private var checkedOk: String? = null
+
+    /**
+     * Runs `ffmpeg -version` once. Returns null when ffmpeg works, otherwise an English message for the UI.
+     * On macOS a bundled binary that is quarantined or killed by Gatekeeper gets one retry after removing the
+     * quarantine flag (the user already chose to open the app).
+     */
+    fun selfCheck(): String? {
+        val p = path() ?: return S.ffmpegMissing
+        if (checkedOk == p) return null
+        var problem = tryRun(p)
+        if (problem != null && isMac()) {
+            runCatching {
+                ProcessBuilder("/usr/bin/xattr", "-d", "com.apple.quarantine", p)
+                    .redirectErrorStream(true).start().waitFor(10, TimeUnit.SECONDS)
+            }
+            problem = tryRun(p) ?: return null.also { checkedOk = p }
+        }
+        if (problem == null) checkedOk = p
+        return problem?.let { S.ffmpegBroken.format(p, it) }
+    }
+
+    private fun isMac() = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+
+    private fun tryRun(p: String): String? = try {
+        val proc = ProcessBuilder(p, "-hide_banner", "-version").redirectErrorStream(true).start()
+        val out = proc.inputStream.bufferedReader().readText()
+        if (!proc.waitFor(20, TimeUnit.SECONDS)) {
+            proc.destroyForcibly(); "timed out"
+        } else when (val code = proc.exitValue()) {
+            0 -> null
+            137, 9 -> "killed by macOS (exit $code)"
+            else -> "exit $code ${out.take(200).trim()}"
+        }
+    } catch (e: Exception) {
+        e.message ?: e.javaClass.simpleName
+    }
+
     fun durationSec(file: File): Double? = try {
         val pb = ProcessBuilder(
             requirePath(), "-v", "error", "-i", file.absolutePath,

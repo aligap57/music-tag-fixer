@@ -64,8 +64,9 @@ import javax.swing.SwingUtilities
 import org.jetbrains.skia.Image as SkiaImage
 
 @Composable
-fun App(model: AppModel, window: java.awt.Window) {
+fun App(model: AppModel, window: java.awt.Window?) {
     LaunchedEffect(window) {
+        if (window == null) return@LaunchedEffect
         window.dropTarget = object : DropTarget() {
             override fun drop(evt: DropTargetDropEvent) {
                 evt.acceptDrop(DnDConstants.ACTION_COPY)
@@ -90,6 +91,7 @@ fun App(model: AppModel, window: java.awt.Window) {
                     Box(Modifier.width(1.dp).fillMaxHeight().background(Color(0x22FFFFFF)))
                     DetailPane(model, Modifier.weight(1f).fillMaxHeight())
                 }
+                model.globalMessage?.let { ErrorBanner(it) { model.globalMessage = null } }
             }
             BottomBar(model)
         }
@@ -156,10 +158,24 @@ private fun SongList(model: AppModel, modifier: Modifier) {
                     val info = item.proposed?.takeIf { it.identified() } ?: item.current
                     val line = listOfNotNull(info.artist, info.title).joinToString(" — ").ifBlank { "—" }
                     Text(line, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (item.status == SongStatus.Error && item.message.isNotBlank() && item.message != S.error) {
+                        Text(item.message, color = Danger, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 Text(statusLabel(item), color = statusColor(item.status), style = MaterialTheme.typography.labelMedium)
             }
         }
+    }
+}
+
+@Composable
+private fun ErrorBanner(text: String, onClose: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Danger.copy(alpha = 0.18f)).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = Danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = S.close, tint = Danger) }
     }
 }
 
@@ -213,11 +229,11 @@ private fun DetailPane(model: AppModel, modifier: Modifier) {
 private fun Fields(title: String, info: TrackInfo, source: String? = null) {
     Text(title, style = MaterialTheme.typography.titleSmall, color = Accent)
     val rows = listOf(
-        "عنوان" to info.title,
-        "خواننده" to info.artist,
-        "آلبوم" to info.album,
-        "سال" to info.year,
-        "سبک" to info.genre,
+        S.fieldTitle to info.title,
+        S.fieldArtist to info.artist,
+        S.fieldAlbum to info.album,
+        S.fieldYear to info.year,
+        S.fieldGenre to info.genre,
     )
     rows.forEach { (k, v) ->
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

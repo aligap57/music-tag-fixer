@@ -62,7 +62,7 @@ fun AppTheme(content: @Composable () -> Unit) {
         labelLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = TextMain),
         labelMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 12.sp, color = TextMuted),
     )
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         MaterialTheme(colorScheme = DarkColors, typography = typography, content = content)
     }
 }

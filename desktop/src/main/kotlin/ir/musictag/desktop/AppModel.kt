@@ -121,17 +121,18 @@ class AppModel {
             AudioFileIO.read(file).audioHeader?.trackLength?.toDouble()?.takeIf { it > 0 }
         }.getOrNull()
         SongItem(file, current, dur)
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         SongItem(file, TrackInfo(), null).also {
             it.status = SongStatus.Error
-            it.message = e.message ?: S.error
+            it.message = errorText(e)
         }
     }
 
     fun start() {
         if (running || songs.isEmpty()) return
-        if (!Ffmpeg.available()) {
-            globalMessage = S.ffmpegMissing
+        val ffmpegProblem = Ffmpeg.selfCheck()
+        if (ffmpegProblem != null) {
+            globalMessage = ffmpegProblem
             return
         }
         saveSettings()
@@ -166,6 +167,19 @@ class AppModel {
                     it.message = S.stopped
                 }
             } catch (_: CancellationException) {
+            } catch (e: Throwable) {
+                // Never leave songs silently "Queued": show what went wrong.
+                e.printStackTrace()
+                val text = errorText(e)
+                withContext(Dispatchers.Swing) {
+                    pending.filter { it.status == SongStatus.Queued || it.status == SongStatus.Identifying ||
+                        it.status == SongStatus.Enriching || it.status == SongStatus.Confirming ||
+                        it.status == SongStatus.Writing }.forEach {
+                        it.status = SongStatus.Error
+                        it.message = text
+                    }
+                    globalMessage = S.runFailed.format(text)
+                }
             } finally {
                 withContext(Dispatchers.Swing) { running = false }
                 token.set(null)
@@ -190,26 +204,33 @@ class AppModel {
                     item.current = Tagger.readCurrent(item.file)
                     item.reviewReason = null
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                e.printStackTrace()
+                val text = errorText(e)
                 withContext(Dispatchers.Swing) {
                     item.status = SongStatus.Error
-                    item.message = e.message ?: S.error
+                    item.message = text
                 }
             }
         }
     }
 
     private fun progressOnMain(done: Int, total: Int) {
-        ui { progress = done to total }
+        onUi { progress = done to total }
     }
 
-    private fun ui(block: () -> Unit) {
+    /** Runs [block] on the Swing/Compose UI thread and waits for it. */
+    private fun onUi(block: () -> Unit) {
         if (SwingUtilities.isEventDispatchThread()) block()
         else SwingUtilities.invokeAndWait(block)
     }
 
+    // 1.0.0 named both helpers `ui`; inside the extension, `ui { block() }` resolved to the extension itself
+    // (the SongItem receiver is closer), so the first status update recursed into a StackOverflowError.
+    // That is an Error, not an Exception, so it escaped every catch and the song stayed "Queued".
     private fun SongItem.ui(block: SongItem.() -> Unit) {
-        ui { block() }
+        val item = this
+        onUi { item.block() }
     }
 
     private fun process(item: SongItem, t: CancelToken) {
@@ -323,12 +344,15 @@ class AppModel {
                 message = S.stopped
             }
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            val text = errorText(e)
             item.ui {
                 status = SongStatus.Error
-                message = e.message ?: S.error
+                message = text
             }
             ShazamRateLimiter.release()
+            if (e is VirtualMachineError) throw e
         }
     }
 
@@ -367,6 +391,26 @@ class AppModel {
     }
 
     companion object {
-        const val APP_VERSION = "1.0.0"
+        const val APP_VERSION = "1.0.1"
+    }
+}
+
+/** A short English message for the UI; never blank. */
+fun errorText(e: Throwable): String {
+    val root = generateSequence(e) { it.cause?.takeIf { c -> c !== it } }.last()
+    return when {
+        e is ir.musictag.core.FormatMismatchException ->
+            "The file is really ${e.detected.label} but its extension is .${e.ext}; left untouched. Fix the extension."
+        root is java.net.UnknownHostException || root is java.net.ConnectException ||
+            root is java.net.SocketTimeoutException -> "Network error: ${root.message ?: root.javaClass.simpleName}. Check the internet connection."
+        root is javax.net.ssl.SSLException -> "Secure connection failed: ${root.message ?: root.javaClass.simpleName}"
+        root is java.nio.file.AccessDeniedException || (root is java.io.FileNotFoundException && root.message?.contains("denied", true) == true) ->
+            "No permission to read or write this file. Allow Music Tag Fixer in System Settings > Privacy & Security > Files and Folders (or Full Disk Access)."
+        e is StackOverflowError || e is OutOfMemoryError -> "Internal error (${e.javaClass.simpleName})"
+        else -> {
+            val m = e.message?.takeIf { it.isNotBlank() }
+            if (m != null && m.any { it in '\u0600'..'\u06FF' }) "${e.javaClass.simpleName}: operation failed"
+            else listOfNotNull(e.javaClass.simpleName, m).joinToString(": ")
+        }
     }
 }

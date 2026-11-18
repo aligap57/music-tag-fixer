@@ -115,10 +115,13 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Music Tag Fixer"
-            packageVersion = "1.0.0"
+            packageVersion = "1.0.1"
             description = "Identify songs and fix their tags"
             vendor = "aligap57"
             copyright = "© 2026 aligap57"
+            // jlink keeps only these JDK modules in the bundled runtime. jdk.crypto.ec is needed for HTTPS
+            // (Shazam, iTunes, Deezer, lyrics); jdk.unsupported / java.instrument were suggested by suggestRuntimeModules.
+            modules("java.instrument", "jdk.unsupported", "jdk.crypto.ec", "java.logging", "java.naming", "java.sql")
             appResourcesRootDir.set(project.layout.projectDirectory.dir("packaging"))
             macOS {
                 bundleID = "ir.musictag.desktop"
