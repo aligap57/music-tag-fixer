@@ -1,6 +1,7 @@
 package ir.musictag.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -108,7 +109,9 @@ class CoreTest {
         if (ext == "mp3") assertEquals(1, back.syltLines)
         val lrcFile = File.createTempFile("lrc", ".$ext"); f.copyTo(lrcFile, overwrite = true)
         Tagger.write(lrcFile, info, Tagger.Options(writeLyrics = true, lrcInLyricsField = true))
-        assertTrue(Tagger.read(lrcFile).lyrics!!.contains("[00:01.50]"))
+        // 1.40: LRC in the lyrics field only for m4a / flac; the mp3 USLT stays plain (synced is in SYLT).
+        if (ext == "mp3") assertFalse(Tagger.read(lrcFile).lyrics!!.contains("[00:01.50]"))
+        else assertTrue(Tagger.read(lrcFile).lyrics!!.contains("[00:01.50]"))
         lrcFile.delete()
         println("$ext -> $back")
         assertEquals("گل پامچال", back.title)

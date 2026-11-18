@@ -43,6 +43,8 @@ object RepairManager {
         val stopped: Boolean = false,
         val backupFiles: Int = 0,
         val backupBytes: Long = 0,
+        /** Repaired without keeping the original: "keep originals" was off, or storage was too low for a copy. */
+        val notBackedUp: Int = 0,
     ) {
         val repaired get() = recovered.size + coverShrunk.size
     }
@@ -80,6 +82,39 @@ object RepairManager {
     }
 
     fun deleteBackups(ctx: Context) { backupRoot(ctx).deleteRecursively() }
+
+    /** Keep a copy of each changed original (Settings / dialog). Off = deleted right after the verified write. */
+    @Volatile var keepBackups: Boolean = true
+
+    /** Free space that must stay on the phone after a kept copy; below it the original is not kept. */
+    const val RESERVE_BYTES = 1024L * 1024 * 1024
+
+    const val BACKUP_MAX_AGE_DAYS = 7
+
+    /** Deletes kept originals of repair runs older than [days]; returns the bytes freed. */
+    fun deleteOldBackups(ctx: Context, days: Int = BACKUP_MAX_AGE_DAYS, now: Long = System.currentTimeMillis()): Long {
+        val cutoff = now - days * 24L * 60 * 60 * 1000
+        var freed = 0L
+        for (run in backupRoot(ctx).listFiles().orEmpty()) {
+            val newest = run.walkTopDown().maxOfOrNull { it.lastModified() } ?: run.lastModified()
+            if (newest < cutoff) {
+                freed += run.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                run.deleteRecursively()
+            }
+        }
+        return freed
+    }
+
+    /** (available, total) bytes of the storage that holds the kept originals. */
+    fun freeSpace(ctx: Context): Pair<Long, Long> = try {
+        val dir = (ctx.getExternalFilesDir(null) ?: ctx.filesDir)
+        val st = android.os.StatFs(dir.path)
+        st.availableBytes to st.totalBytes
+    } catch (_: Exception) { 0L to 0L }
+
+    /** Less than 15% or 2 GB free. */
+    fun isLowStorage(free: Long, total: Long): Boolean =
+        total > 0 && (free < total * 0.15 || free < 2L * 1024 * 1024 * 1024)
 
     // ---- step 1: scan (read-only) ----
 
@@ -168,6 +203,8 @@ object RepairManager {
         val recovered = ArrayList<Item>(); val shrunk = ArrayList<Item>(); val failed = ArrayList<Item>()
         var stopped = false
         var unchanged = 0
+        var notBackedUp = 0
+        val keep = keepBackups
         val dir = File(backupRoot(ctx), java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())).apply { mkdirs() }
         runDir = dir
         try {
@@ -180,7 +217,7 @@ object RepairManager {
                 onProgress?.invoke(i, targets.size, p.song.displayName)
                 val item = Item(p.song.id, p.song.displayName)
                 try {
-                    val outcome = withContext(Dispatchers.IO) { repairOne(ctx, p, dir) }
+                    val outcome = withContext(Dispatchers.IO) { repairOne(ctx, p, if (keep) dir else null) { notBackedUp++ } }
                     when (outcome) {
                         Outcome.RECOVERED -> recovered.add(item)
                         Outcome.SHRUNK -> shrunk.add(item)
@@ -202,7 +239,7 @@ object RepairManager {
                 if (files.isEmpty()) dir.delete()
                 val all = backupInfo(ctx)
                 val r = scanned.copy(healthy = scanned.healthy + unchanged, recovered = recovered, coverShrunk = shrunk, failed = failed, stopped = stopped,
-                    backupFiles = all.first, backupBytes = all.second)
+                    backupFiles = all.first, backupBytes = all.second, notBackedUp = notBackedUp)
                 report.value = r
                 currentName.value = null
                 phase.value = Phase.DONE
@@ -214,7 +251,7 @@ object RepairManager {
 
     private enum class Outcome { RECOVERED, SHRUNK, NOTHING }
 
-    private fun repairOne(ctx: Context, p: Planned, dir: File): Outcome {
+    private fun repairOne(ctx: Context, p: Planned, dir: File?, onNotKept: () -> Unit): Outcome {
         val song = p.song
         val original = MusicRepository.copyToCache(ctx, song, "repair")
         val work = MusicRepository.workFor(original)
@@ -225,14 +262,14 @@ object RepairManager {
                 FileRepair.Verdict.RECOVERABLE_ADTS -> {
                     if (plan.verdict != FileRepair.Verdict.RECOVERABLE_ADTS) return Outcome.NOTHING
                     FileRepair.rebuildAdts(original, work)
-                    keepOriginal(original, song, dir)
+                    if (!keepOriginal(ctx, original, song, dir)) onNotKept()
                     MusicRepository.writeBack(ctx, song, work, original, allowFormatChange = true)
                     return Outcome.RECOVERED
                 }
                 FileRepair.Verdict.BIG_COVER -> {
                     original.copyTo(work, overwrite = true)
                     if (!Tagger.shrinkCover(work, AndroidCoverNormalizer)) return Outcome.NOTHING
-                    keepOriginal(original, song, dir)
+                    if (!keepOriginal(ctx, original, song, dir)) onNotKept()
                     MusicRepository.writeBack(ctx, song, work, original)
                     return Outcome.SHRUNK
                 }
@@ -243,9 +280,14 @@ object RepairManager {
         }
     }
 
-    private fun keepOriginal(original: File, song: Song, dir: File) {
+    /** Keeps a copy of [original] in [dir] when wanted and there is room; false = not kept. */
+    private fun keepOriginal(ctx: Context, original: File, song: Song, dir: File?): Boolean {
+        if (dir == null) return false
+        if (freeSpace(ctx).first - original.length() < RESERVE_BYTES) return false
+        dir.mkdirs()
         val keep = File(dir, "${song.id}_${song.displayName.replace('/', '_')}")
         original.copyTo(keep, overwrite = true)
         if (keep.length() != original.length()) throw java.io.IOException("backup copy is incomplete")
+        return true
     }
 }

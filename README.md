@@ -670,3 +670,15 @@ Crash hardening for players after tags were fixed, plus a one-tap repair.
 - The real format is detected from the file bytes; files whose extension does not match (e.g. m4a named .mp3) are refused instead of being corrupted.
 - Writes are verified (audio payload fingerprint), serialized with a global lock, use unique temp files, are journaled for crash recovery, and MediaStore rescans are batched.
 - New setting to turn the synced-lyrics (SYLT) frame off.
+
+## 1.40 (versionCode 41)
+
+Plain lyrics without timestamps, a spec-correct SYLT, and storage that no longer grows.
+
+- The mp3 lyrics frame (USLT) is always plain text: LRC line/word timestamps and `[ar:]`-style headers are stripped on every write path (Fix, editor, convert, translate). Synced lyrics live only in SYLT. "Synced lyrics (LRC) in the lyrics field" now applies to m4a / flac only. Samsung Music used to show `[00:22.23]` before every line because older versions (and that option) stored LRC in USLT.
+- SYLT is written exactly to ID3v2.3/2.4: encoding 1, ms timestamps, content type lyrics, empty UTF-16 description *with* its BOM (`FF FE 00 00`, like mutagen and USLT) — jaudiotagger used to leave a bare `00 00`. Each entry: BOM, UTF-16LE text, `00 00`, 32-bit big-endian ms, sorted. Checked with mutagen and ffprobe.
+- The SYLT setting explains that some players (jetAudio) may freeze on synced lyrics; when off, a re-fix also removes an old SYLT.
+- New Settings action «پاک کردن زمان‌ها از متن آهنگ‌ها»: reads only the start of every song, asks write consent for the ones that need it, then rewrites only USLT/SYLT through the verified write path (an LRC that was only in USLT moves to SYLT; an old SYLT gets the correct description; SYLT off = removed). Temporary copies are deleted right after each song; no backup is kept.
+- Storage: Settings shows the size of the "Repair all" originals with a delete button and the free phone storage; originals older than 7 days are deleted on start; the repair dialog warns on low storage and lets you not keep originals (off by default when storage is low, and never kept when less than 1 GB would remain). Stale temp files (cache/work, play snapshot, journal tmp, orphaned rescue copies) are cleaned on start.
+
+Tests: `LyricsFieldsTest` (USLT stripping, byte-exact SYLT, SYLT off, clean batch on old-style files), updated `CoreTest` / `LyricsConvertTest`, Paparazzi `lyrics-storage`.

@@ -37,6 +37,7 @@ fun RepairDialog(vm: MainViewModel) {
         onStart = { vm.startRepair() }, onStop = { vm.stopRepair() },
         onClose = { vm.closeRepair() }, onFinish = { delete -> vm.finishRepair(delete) },
         onDeleteOld = { vm.finishRepair(true) },
+        storage = vm.storage.value, keepBackups = vm.repairKeepBackups.value, onKeepBackups = { vm.setRepairKeepBackups(it) },
     )
 }
 
@@ -48,6 +49,7 @@ fun RepairDialogContent(
     phase: RepairManager.Phase, progress: Pair<Int, Int>, current: String?, report: RepairManager.Report?,
     backups: Pair<Int, Long>, onStart: () -> Unit, onStop: () -> Unit, onClose: () -> Unit,
     onFinish: (deleteOriginals: Boolean) -> Unit, onDeleteOld: () -> Unit,
+    storage: MainViewModel.StorageState? = null, keepBackups: Boolean = true, onKeepBackups: (Boolean) -> Unit = {},
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val busy = phase == RepairManager.Phase.SCANNING || phase == RepairManager.Phase.REPAIRING || phase == RepairManager.Phase.READY
@@ -64,6 +66,18 @@ fun RepairDialogContent(
                             Text(stringResource(R.string.repair_backups, backups.first, formatBytes(backups.second)), color = muted,
                                 style = MaterialTheme.typography.bodySmall)
                             TextButton(onClick = onDeleteOld) { Text(stringResource(R.string.repair_delete_backups)) }
+                        }
+                        if (storage != null && storage.totalBytes > 0) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(stringResource(R.string.storage_free, formatBytes(storage.freeBytes), formatBytes(storage.totalBytes)),
+                                style = MaterialTheme.typography.bodySmall, color = if (storage.low) MaterialTheme.colorScheme.error else muted)
+                            if (storage.low) Text(stringResource(R.string.repair_low_storage), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(checked = keepBackups, onCheckedChange = onKeepBackups)
+                            Text(stringResource(R.string.repair_keep_originals), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     RepairManager.Phase.SCANNING, RepairManager.Phase.REPAIRING, RepairManager.Phase.READY -> {
@@ -100,8 +114,9 @@ fun RepairDialogContent(
     )
 }
 
-private fun formatBytes(n: Long): String {
+internal fun formatBytes(n: Long): String {
     val s = when {
+        n >= 1024L * 1024 * 1024 -> "%.1f GB".format(java.util.Locale.US, n / 1073741824.0)
         n >= 1024 * 1024 -> "%.1f MB".format(java.util.Locale.US, n / 1048576.0)
         n >= 1024 -> "%d KB".format(java.util.Locale.US, n / 1024)
         else -> "$n B"
@@ -134,6 +149,7 @@ private fun RepairReportView(r: RepairManager.Report) {
     line(R.string.repair_rep_unrecoverable, r.unrecoverable.size, bad); names(r.unrecoverable)
     line(R.string.repair_rep_failed, r.failed.size, bad); names(r.failed)
     line(R.string.repair_rep_unreadable, r.unreadable, muted)
+    if (r.notBackedUp > 0) line(R.string.repair_rep_not_backed, r.notBackedUp, muted)
     if (r.repaired == 0 && r.wrongExtension.isEmpty() && r.unrecoverable.isEmpty() && r.failed.isEmpty())
         Text(stringResource(R.string.repair_nothing), color = good, modifier = Modifier.padding(top = 6.dp))
     if (r.recovered.isNotEmpty()) Note(R.string.repair_note_recovered)

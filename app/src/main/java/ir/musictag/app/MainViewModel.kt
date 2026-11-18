@@ -221,9 +221,11 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
         // A song left half-written by a crash is put back; stale work files are removed.
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
-            runCatching { WriteJournal.cleanWorkDir(ctx) }
             val rec = runCatching { WriteJournal.recover(ctx) }.getOrNull()
             if (rec != null && rec.restored > 0) message.value = UiMessage(R.string.msg_journal_restored)
+            // Stale temporary copies and "Repair all" originals older than 7 days are removed on every start.
+            runCatching { StorageCleanup.run(ctx) }
+            refreshStorageNow()
         }
         ReviewStore.load(getApplication())
         MixMarks.load(getApplication())
@@ -321,7 +323,11 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     private var repairScanJob: kotlinx.coroutines.Job? = null
 
     fun dismissRepairPrompt() { showRepairPrompt.value = false; settings.repairPromptSeen = true }
-    fun openRepair() { dismissRepairPrompt(); repairDialogOpen.value = true }
+    fun openRepair() {
+        dismissRepairPrompt(); repairDialogOpen.value = true
+        // Low storage: originals are not kept by default (each song is still checked before it is replaced).
+        viewModelScope.launch(Dispatchers.IO) { runCatching { refreshStorageNow() }; setRepairKeepBackups(!storage.value.low) }
+    }
     fun closeRepair() { repairDialogOpen.value = false; if (!RepairManager.running) RepairManager.reset() }
 
     /** Scans every song (read-only), asks for write consent for the fixable ones, then the service repairs them. */
@@ -347,6 +353,79 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
         }
     }
 
+    // ---- Storage kept by the app (Settings) ----
+    data class StorageState(val backupFiles: Int = 0, val backupBytes: Long = 0, val keptBytes: Long = 0,
+                            val freeBytes: Long = 0, val totalBytes: Long = 0) {
+        val low get() = RepairManager.isLowStorage(freeBytes, totalBytes)
+    }
+    val storage = mutableStateOf(StorageState())
+    val repairKeepBackups = mutableStateOf(true)
+    fun setRepairKeepBackups(v: Boolean) { repairKeepBackups.value = v; RepairManager.keepBackups = v }
+
+    private fun refreshStorageNow() {
+        val ctx = getApplication<Application>()
+        val b = RepairManager.backupInfo(ctx)
+        val (free, total) = RepairManager.freeSpace(ctx)
+        storage.value = StorageState(b.first, b.second, StorageCleanup.keptBytes(ctx), free, total)
+    }
+    fun refreshStorage() { viewModelScope.launch(Dispatchers.IO) { runCatching { refreshStorageNow() } } }
+
+    /** Settings → delete the originals kept by "Repair all". */
+    fun deleteRepairBackups() {
+        if (RepairManager.running) { message.value = UiMessage(R.string.msg_lyrics_convert_busy); return }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { RepairManager.deleteBackups(getApplication()) }
+            runCatching { refreshStorageNow() }
+            message.value = UiMessage(R.string.msg_backups_deleted)
+        }
+    }
+
+    // ---- «پاک کردن زمان‌ها از متن آهنگ‌ها» ----
+    /** (done, total) while finding the songs whose lyrics need cleaning; null when not scanning. */
+    val cleanScan = mutableStateOf<Pair<Int, Int>?>(null)
+    private var cleanScanJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Reads the start of every song (no write), then asks for write consent only for the ones whose plain lyrics have
+     * timestamps (or whose SYLT must change), then the service cleans them one by one with no backup kept.
+     */
+    fun startCleanStamps() {
+        if (backgroundJobRunning() || cleanScan.value != null) { message.value = UiMessage(R.string.msg_lyrics_convert_busy); return }
+        cleanScanJob = viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val sylt = settings.writeSylt
+            val lrcField = settings.lrcInLyricsField
+            val need = ArrayList<Song>()
+            try {
+                val all = withContext(Dispatchers.IO) { try { MusicRepository.load(ctx, includeSounds = true) } catch (e: Exception) { emptyList() } }
+                    .filter { it.extension in ir.musictag.core.Tagger.supportedExtensions }.distinctBy { it.id }
+                cleanScan.value = 0 to all.size
+                withContext(Dispatchers.IO) {
+                    for ((i, song) in all.withIndex()) {
+                        if (!isActive) throw kotlinx.coroutines.CancellationException()
+                        val r = try {
+                            val head = MusicRepository.copyHeadToCache(ctx, song, "clean-scan")
+                            try { ir.musictag.core.Tagger.cleanLyrics(head, keepSylt = sylt, lrcInFieldNonMp3 = lrcField, dryRun = true) } finally { head.delete() }
+                        } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { null }
+                        if (r == ir.musictag.core.Tagger.CleanResult.CHANGED) need.add(song)
+                        cleanScan.value = (i + 1) to all.size
+                    }
+                }
+            } finally { cleanScan.value = null }
+            if (need.isEmpty()) { message.value = UiMessage(R.string.msg_stamps_nothing); return@launch }
+            if (!ensureWriteConsent(need)) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+            LyricsConvertManager.pending = need
+            LyricsConvertManager.pendingMode = LyricsConvertManager.Mode.CLEAN_STAMPS
+            LyricsConvertManager.lrcInField = lrcField
+            LyricsConvertManager.writeSylt = sylt
+            LyricsConvertManager.lastSummary.value = null
+            LyricsTranslateManager.lastSummary.value = null
+            message.value = null
+            BatchService.start(ctx)
+        }
+    }
+    fun stopCleanScan() { cleanScanJob?.cancel() }
+
     fun stopRepair() {
         repairScanJob?.cancel()
         RepairManager.stop()
@@ -355,7 +434,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     /** After the report: keep or delete the kept originals. */
     fun finishRepair(deleteOriginals: Boolean) {
         val ctx = getApplication<Application>()
-        if (deleteOriginals) viewModelScope.launch(Dispatchers.IO) { RepairManager.deleteBackups(ctx) }
+        viewModelScope.launch(Dispatchers.IO) { if (deleteOriginals) runCatching { RepairManager.deleteBackups(ctx) }; runCatching { refreshStorageNow() } }
         repairDialogOpen.value = false
         RepairManager.reset()
         reload()
@@ -378,6 +457,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
             LyricsTranslateManager.pendingMode = mode
             LyricsTranslateManager.pendingLayout = settings.translateLayout
             LyricsTranslateManager.lrcInField = settings.lrcInLyricsField
+            LyricsTranslateManager.writeSylt = settings.writeSylt
             LyricsTranslateManager.lastSummary.value = null
             LyricsConvertManager.lastSummary.value = null
             message.value = null
@@ -565,7 +645,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
         val work = MusicRepository.workFor(backup)
         try {
             backup.copyTo(work, overwrite = true)
-            ir.musictag.core.Tagger.writeLyricsOnly(work, text, lrcInField)
+            ir.musictag.core.Tagger.writeLyricsOnly(work, text, lrcInField, writeSylt = settings.writeSylt)
             withContext(kotlinx.coroutines.NonCancellable) { MusicRepository.writeBack(ctx, song, work, backup) }
         } finally { work.delete(); backup.delete() }
     }

@@ -24,7 +24,8 @@ import kotlin.coroutines.coroutineContext
  * reads the state. Stop cancels [job]. One write-consent request is collected by the ViewModel first.
  */
 object LyricsConvertManager {
-    enum class Mode { TO_LRC, TO_PLAIN }
+    /** CLEAN_STAMPS: «پاک کردن زمان‌ها از متن آهنگ‌ها» — plain lyrics field without timestamps, synced kept in SYLT. */
+    enum class Mode { TO_LRC, TO_PLAIN, CLEAN_STAMPS }
 
     data class Summary(
         val converted: Int,
@@ -60,6 +61,8 @@ object LyricsConvertManager {
     @Volatile var pending: List<Song> = emptyList()
     @Volatile var pendingMode: Mode = Mode.TO_LRC
     @Volatile var lrcInField: Boolean = false
+    /** Settings → SYLT on/off, for CLEAN_STAMPS (off = an existing SYLT is removed). */
+    @Volatile var writeSylt: Boolean = true
 
     var onProgress: ((done: Int, total: Int, name: String?) -> Unit)? = null
     var onFinished: ((Summary) -> Unit)? = null
@@ -74,6 +77,7 @@ object LyricsConvertManager {
         val targets = pending.distinctBy { it.id }
         val convertMode = pendingMode
         val lrcField = lrcInField
+        val sylt = writeSylt
         pending = emptyList()
         val app = context.applicationContext
         running.value = true
@@ -82,13 +86,13 @@ object LyricsConvertManager {
         mode.value = convertMode
         progress.value = 0 to targets.size
         currentName.value = null
-        job = scope.launch { run(app, targets, convertMode, lrcField) }
+        job = scope.launch { run(app, targets, convertMode, lrcField, sylt) }
         return true
     }
 
     fun stop() { job?.cancel() }
 
-    private suspend fun run(ctx: Context, targets: List<Song>, convertMode: Mode, lrcField: Boolean) {
+    private suspend fun run(ctx: Context, targets: List<Song>, convertMode: Mode, lrcField: Boolean, sylt: Boolean) {
         var converted = 0
         var alreadySynced = 0
         var alreadyPlain = 0
@@ -101,7 +105,7 @@ object LyricsConvertManager {
                 currentName.value = song.displayName
                 progress.value = i to targets.size
                 onProgress?.invoke(i, targets.size, song.displayName)
-                when (val result = process(ctx, song, convertMode, lrcField)) {
+                when (val result = if (convertMode == Mode.CLEAN_STAMPS) clean(ctx, song, lrcField, sylt) else process(ctx, song, convertMode, lrcField)) {
                     Result.Converted -> converted++
                     Result.AlreadySynced -> alreadySynced++
                     Result.AlreadyPlain, Result.NoLyrics -> alreadyPlain++
@@ -153,6 +157,47 @@ object LyricsConvertManager {
         val isMp3 = song.extension == "mp3"
         return if (convertMode == Mode.TO_LRC) processToLrc(ctx, song, state, fields, isMp3, lrcField)
         else processToPlain(ctx, song, state)
+    }
+
+    /**
+     * Reads only the start of the song to see whether it needs cleaning; only then the whole song is copied once,
+     * cleaned and written back through the checked path. Both temporary copies are deleted right after the song:
+     * nothing is kept (unlike "Repair all").
+     */
+    private suspend fun clean(ctx: Context, song: Song, lrcField: Boolean, sylt: Boolean): Result {
+        val need = try {
+            withContext(Dispatchers.IO) {
+                val head = MusicRepository.copyHeadToCache(ctx, song, "clean-read")
+                try { Tagger.cleanLyrics(head, keepSylt = sylt, lrcInFieldNonMp3 = lrcField, dryRun = true) } finally { head.delete() }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            android.util.Log.w("MusicTagFixer", "clean read ${song.displayName}: $e")
+            return Result.Failed
+        }
+        when (need) {
+            Tagger.CleanResult.NO_LYRICS -> return Result.NoLyrics
+            Tagger.CleanResult.ALREADY_CLEAN -> return Result.AlreadyPlain
+            Tagger.CleanResult.CHANGED -> {}
+        }
+        return try {
+            withContext(Dispatchers.IO) {
+                MusicRepository.checkWritable(ctx, song)
+                val backup = MusicRepository.copyToCache(ctx, song, "clean-backup")
+                val work = MusicRepository.workFor(backup)
+                try {
+                    backup.copyTo(work, overwrite = true)
+                    if (Tagger.cleanLyrics(work, keepSylt = sylt, lrcInFieldNonMp3 = lrcField) == Tagger.CleanResult.CHANGED)
+                        withContext(NonCancellable) { MusicRepository.writeBack(ctx, song, work, backup) }
+                } finally {
+                    work.delete(); backup.delete()
+                }
+            }
+            lyricsVersion.value++
+            Result.Converted
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            android.util.Log.w("MusicTagFixer", "clean write ${song.displayName}: $e")
+            Result.Failed
+        }
     }
 
     private suspend fun processToLrc(

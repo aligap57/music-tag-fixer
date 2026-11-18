@@ -255,8 +255,12 @@ fun MainScreen(vm: MainViewModel) {
                         OutlinedButton(onClick = { vm.stopLyricsTranslate() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cancel)) }
                     } else if (convertRunning) {
                         val (done, total) = LyricsConvertManager.progress.value
-                        val toLrc = LyricsConvertManager.mode.value == LyricsConvertManager.Mode.TO_LRC
-                        Text(stringResource(if (toLrc) R.string.progress_lyrics_lrc else R.string.progress_lyrics_plain, done, total),
+                        val convRes = when (LyricsConvertManager.mode.value) {
+                            LyricsConvertManager.Mode.TO_LRC -> R.string.progress_lyrics_lrc
+                            LyricsConvertManager.Mode.TO_PLAIN -> R.string.progress_lyrics_plain
+                            LyricsConvertManager.Mode.CLEAN_STAMPS -> R.string.progress_stamps_clean
+                        }
+                        Text(stringResource(convRes, done, total),
                             style = MaterialTheme.typography.bodyMedium)
                         LyricsConvertManager.currentName.value?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, color = mutedColor) }
@@ -1149,21 +1153,15 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                     Switch(checked = vm.writeLyrics.value, onCheckedChange = { vm.setWriteLyrics(it) })
                 }
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.setting_lrc))
-                        Text(stringResource(R.string.setting_lrc_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
-                    }
-                    Switch(checked = vm.lrcInField.value, enabled = vm.writeLyrics.value, onCheckedChange = { vm.setLrcInField(it) })
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.setting_sylt))
-                        Text(stringResource(R.string.setting_sylt_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
-                    }
-                    Switch(checked = vm.writeSylt.value, enabled = vm.writeLyrics.value, onCheckedChange = { vm.setWriteSylt(it) })
-                }
+                LaunchedEffect(Unit) { vm.refreshStorage() }
+                LyricsStorageSection(
+                    writeLyrics = vm.writeLyrics.value,
+                    lrcInField = vm.lrcInField.value, onLrcInField = { vm.setLrcInField(it) },
+                    writeSylt = vm.writeSylt.value, onWriteSylt = { vm.setWriteSylt(it) },
+                    cleanScan = vm.cleanScan.value, busy = vm.backgroundJobRunning(),
+                    onClean = { vm.startCleanStamps() }, onStopScan = { vm.stopCleanScan() },
+                    storage = vm.storage.value, onDeleteBackups = { vm.deleteRepairBackups() },
+                )
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.setting_tr_layout), fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.setting_tr_layout_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)

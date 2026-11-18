@@ -30,7 +30,7 @@ object S {
     const val waitingLimit = "Shazam rate limit (429): pausing, next request in %s"
     const val waitingTransient = "Temporary Shazam error, retrying in %s"
     const val writeLyrics = "Save lyrics"
-    const val lrcInField = "Also write synced lyrics into the lyrics field"
+    const val lrcInField = "Also write synced lyrics into the lyrics field (m4a / flac only; mp3 keeps plain lyrics + SYLT)"
     const val shazamSpeed = "Shazam speed"
     const val auto = "Automatic"
     const val manual = "Manual"

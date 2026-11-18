@@ -22,8 +22,8 @@
     <string name="ok">باشه</string>
     <string name="setting_lyrics">متن آهنگ</string>
     <string name="setting_lyrics_desc">متن آهنگ را پیدا کن و داخل فایل بنویس</string>
-    <string name="setting_lrc">متن همگام (LRC) در فیلد اصلی</string>
-    <string name="setting_lrc_desc">برای پلیرهایی مثل Poweramp و Musicolet که متن را همراه با آهنگ نشان می‌دهند. در پلیرهای دیگر زمان‌ها کنار متن دیده می‌شوند.</string>
+    <string name="setting_lrc">متن همگام (LRC) در فیلد متن — فقط m4a و flac</string>
+    <string name="setting_lrc_desc">فقط برای m4a و flac که جای جدایی برای متن زمان‌دار ندارند. در mp3 فیلد متن آهنگ (USLT) همیشه متن ساده و بدون زمانه و متن زمان‌دار توی SYLT می‌ره. اگه روشن باشه، بعضی پلیرها زمان‌ها رو کنار متن نشون می‌دن.</string>
     <string name="setting_language">زبان</string>
     <string name="setting_theme">تم</string>
     <string name="option_system_language">پیش‌فرض سیستم</string>
@@ -365,7 +365,7 @@
     <string name="setting_repair_desc">همه‌ی آهنگ‌ها را بررسی می‌کند و آسیب نسخه‌های قبلی را درست می‌کند</string>
     <string name="repair_button">تعمیر همه</string>
     <string name="repair_title">تعمیر همه</string>
-    <string name="repair_intro">اگه با نسخه‌های قبلی تگ زدی و پلیرها کرش می‌کنن، این دکمه همه‌ی آهنگ‌ها رو بررسی می‌کنه. فایل‌های سالم دست نمی‌خورن. هر فایلی که تغییر کنه، نسخه‌ی اصلیش تا وقتی تأیید نکنی نگه داشته میشه.</string>
+    <string name="repair_intro">اگه با نسخه‌های قبلی تگ زدی و پلیرها کرش می‌کنن، این دکمه همه‌ی آهنگ‌ها رو بررسی می‌کنه. فایل‌های سالم دست نمی‌خورن. اگه «نگه داشتن نسخه‌ی اصلی» روشن باشه، نسخه‌ی اصلی هر فایلی که تغییر کنه تا ۷ روز نگه داشته میشه و بعد خودکار پاک میشه.</string>
     <string name="repair_start">بررسی و تعمیر</string>
     <string name="repair_scanning">بررسی فایل‌ها: %1$d از %2$d</string>
     <string name="repair_repairing">تعمیر: %1$d از %2$d</string>
@@ -393,7 +393,7 @@
     <string name="msg_journal_restored">یه آهنگ نیمه‌کاره مونده بود و به حالت قبلش برگشت.</string>
     <string name="repair_more_names">…و %1$d مورد دیگه</string>
     <string name="setting_sylt">متن آهنگ همزمان (SYLT)</string>
-    <string name="setting_sylt_desc">متن زمان‌دار رو علاوه بر متن آهنگ توی یه فریم SYLT هم ذخیره می‌کنه (mp3). اگه خاموش باشه فقط متن آهنگ نوشته میشه.</string>
+    <string name="setting_sylt_desc">متن زمان‌دار رو جدا توی فریم SYLT ذخیره می‌کنه (mp3)، و متن آهنگ همیشه ساده و بدون زمان می‌مونه. بعضی پلیرها مثل jetAudio ممکنه موقع نمایش متن زمان‌دار هنگ کنن (isn\'t responding)؛ اگه این‌طوره خاموشش کن تا فقط متن ساده نوشته بشه.</string>
     <!-- 1.39: match sanity check / suspicious songs -->
     <string name="setting_suspect">بررسی آهنگ‌های مشکوک</string>
     <string name="setting_suspect_desc">آهنگ‌هایی را که برنامه قبلاً درست کرده نگاه می‌کند و آن‌هایی را که تگشان شبیه برنامه‌ی رادیویی، میکس یا پادکست است یا با نام فایل جور نیست برای بررسی کنار می‌گذارد. تا تأیید نکنید چیزی عوض نمی‌شود.</string>
@@ -414,4 +414,23 @@
     <string name="reason_no_confirm">سرویس‌های دیگر و جستجو با نام فایل هم نتیجه‌ی جوری پیدا نکردند</string>
     <string name="reason_audit">در «بررسی آهنگ‌های مشکوک» پیدا شد؛ ستون «فعلی» همان چیزی است که الان در فایل است</string>
     <string name="review_no_candidate">پیشنهادی پیدا نشد. «رد» فایل را همان‌طور نگه می‌دارد؛ می‌توانید تگ‌ها را دستی هم ویرایش کنید.</string>
+    <string name="setting_stamps">پاک کردن زمان‌ها از متن آهنگ‌ها</string>
+    <string name="setting_stamps_desc">از متن آهنگ‌هایی که جلوی هر خط زمان دارن (مثل ⁦[00:22.23]⁩) زمان‌ها رو پاک می‌کنه. متن زمان‌دار توی SYLT می‌مونه و درست ذخیره میشه. فقط متن آهنگ عوض میشه و نسخه‌ی پشتیبانی نگه داشته نمیشه.</string>
+    <string name="setting_stamps_desc_no_sylt">از متن آهنگ‌هایی که جلوی هر خط زمان دارن (مثل ⁦[00:22.23]⁩) زمان‌ها رو پاک می‌کنه. چون SYLT خاموشه، متن زمان‌دار SYLT هم حذف میشه. فقط متن آهنگ عوض میشه و نسخه‌ی پشتیبانی نگه داشته نمیشه.</string>
+    <string name="stamps_button">پاک کردن زمان‌ها از متن آهنگ‌ها</string>
+    <string name="stamps_scanning">پیدا کردن آهنگ‌ها: %1$d از %2$d</string>
+    <string name="progress_stamps_clean">پاک کردن زمان‌ها از متن: %1$d از %2$d</string>
+    <string name="summary_stamps_cleaned">درست شد: %1$d</string>
+    <string name="summary_stamps_already_clean">از قبل درست بود: %1$d</string>
+    <string name="msg_stamps_nothing">هیچ آهنگی زمان توی متنش نداشت</string>
+    <string name="setting_storage">فضایی که برنامه نگه داشته</string>
+    <string name="storage_backups">نسخه‌های اصلی «تعمیر همه»: %1$d فایل، %2$s</string>
+    <string name="storage_no_backups">هیچ نسخه‌ی پشتیبانی نگه داشته نشده</string>
+    <string name="storage_free">فضای آزاد گوشی: %1$s از %2$s</string>
+    <string name="storage_auto_delete">نسخه‌های پشتیبان قدیمی‌تر از ۷ روز خودکار پاک میشن. فایل‌های موقت هم موقع باز شدن برنامه پاک میشن.</string>
+    <string name="storage_delete_button">پاک کردن نسخه‌های پشتیبان</string>
+    <string name="msg_backups_deleted">نسخه‌های پشتیبان پاک شدن</string>
+    <string name="repair_keep_originals">نسخه‌ی اصلی آهنگ‌های تغییرکرده رو تا ۷ روز نگه دار</string>
+    <string name="repair_low_storage">حافظه‌ی گوشی کمه. نگه داشتن نسخه‌ی اصلی به اندازه‌ی خود آهنگ‌ها جا می‌گیره؛ بهتره خاموش بمونه. هر آهنگ قبل از جایگزینی بررسی میشه.</string>
+    <string name="repair_rep_not_backed">بدون نگه داشتن نسخه‌ی اصلی: %1$d</string>
 </resources>

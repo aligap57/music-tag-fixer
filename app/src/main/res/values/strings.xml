@@ -23,8 +23,8 @@
     <string name="ok">OK</string>
     <string name="setting_lyrics">Lyrics</string>
     <string name="setting_lyrics_desc">Find the song lyrics and write them into the file</string>
-    <string name="setting_lrc">Synced lyrics (LRC) in the main field</string>
-    <string name="setting_lrc_desc">For players such as Poweramp and Musicolet that show lyrics in time with the song. Other players will show the timestamps next to the text.</string>
+    <string name="setting_lrc">Synced lyrics (LRC) in the lyrics field — m4a and flac only</string>
+    <string name="setting_lrc_desc">Only for m4a and flac, which have no separate synced lyrics frame. In mp3 the lyrics frame (USLT) is always plain text without timestamps and the synced lyrics go to SYLT. When on, some players show the timestamps next to the text.</string>
     <string name="setting_language">Language</string>
     <string name="setting_theme">Theme</string>
     <string name="option_system_language">System default</string>
@@ -366,7 +366,7 @@
     <string name="setting_repair_desc">Checks every song and repairs damage left by older versions</string>
     <string name="repair_button">Repair all</string>
     <string name="repair_title">Repair all</string>
-    <string name="repair_intro">If players crash on songs you tagged with older versions, this checks every song. Healthy files are not touched. Every file that is changed keeps its original until you confirm.</string>
+    <string name="repair_intro">If players crash on songs you tagged with older versions, this checks every song. Healthy files are not touched. With “Keep originals” on, the original of every changed file is kept for 7 days and then deleted automatically.</string>
     <string name="repair_start">Check and repair</string>
     <string name="repair_scanning">Checking files: %1$d of %2$d</string>
     <string name="repair_repairing">Repairing: %1$d of %2$d</string>
@@ -394,7 +394,7 @@
     <string name="msg_journal_restored">A song left half-written was put back as it was.</string>
     <string name="repair_more_names">…and %1$d more</string>
     <string name="setting_sylt">Synced lyrics frame (SYLT)</string>
-    <string name="setting_sylt_desc">Also store the time-synced lyrics as an ID3 SYLT frame (mp3). Turn off to keep only the lyrics text; the LRC text can still be kept in the lyrics field.</string>
+    <string name="setting_sylt_desc">Stores the time-synced lyrics in a separate SYLT frame (mp3); the lyrics text always stays plain. Some players such as jetAudio may freeze (isn\'t responding) while showing synced lyrics; turn this off to write only the plain lyrics.</string>
     <!-- 1.39: match sanity check / suspicious songs -->
     <string name="setting_suspect">Check suspicious songs</string>
     <string name="setting_suspect_desc">Looks at songs the app already fixed and lists those whose tags look like a radio show, mix or podcast, or do not fit the file name. Nothing changes until you approve.</string>
@@ -415,4 +415,23 @@
     <string name="reason_no_confirm">The other services and a search by file name found nothing that fits</string>
     <string name="reason_audit">Found by “Check suspicious songs”: “Current” is what the file has now</string>
     <string name="review_no_candidate">No proposal found. Reject keeps the file as it is; you can also edit the tags by hand.</string>
+    <string name="setting_stamps">Remove timestamps from lyrics</string>
+    <string name="setting_stamps_desc">Removes the timestamps (like [00:22.23]) from the lyrics text of every song that has them. The synced lyrics stay in SYLT, stored correctly. Only the lyrics change and no backup is kept.</string>
+    <string name="setting_stamps_desc_no_sylt">Removes the timestamps (like [00:22.23]) from the lyrics text of every song that has them. SYLT is off, so the SYLT synced lyrics are removed too. Only the lyrics change and no backup is kept.</string>
+    <string name="stamps_button">Remove timestamps from lyrics</string>
+    <string name="stamps_scanning">Finding songs: %1$d of %2$d</string>
+    <string name="progress_stamps_clean">Removing timestamps from lyrics: %1$d of %2$d</string>
+    <string name="summary_stamps_cleaned">Cleaned: %1$d</string>
+    <string name="summary_stamps_already_clean">Already clean: %1$d</string>
+    <string name="msg_stamps_nothing">No song had timestamps in its lyrics</string>
+    <string name="setting_storage">Storage kept by the app</string>
+    <string name="storage_backups">“Repair all” originals: %1$d files, %2$s</string>
+    <string name="storage_no_backups">No backups are kept</string>
+    <string name="storage_free">Free phone storage: %1$s of %2$s</string>
+    <string name="storage_auto_delete">Backups older than 7 days are deleted automatically. Temporary files are removed when the app starts.</string>
+    <string name="storage_delete_button">Delete backups</string>
+    <string name="msg_backups_deleted">Backups deleted</string>
+    <string name="repair_keep_originals">Keep the originals of changed songs for 7 days</string>
+    <string name="repair_low_storage">Phone storage is low. Keeping originals takes as much space as the songs themselves; better leave it off. Every song is still checked before it is replaced.</string>
+    <string name="repair_rep_not_backed">Original not kept: %1$d</string>
 </resources>

@@ -7,6 +7,7 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import ir.musictag.core.Tagger.LyricsState
 
 class LyricsConvertTest {
     private val original = Lyrics.lrclibGet
@@ -82,10 +83,13 @@ class LyricsConvertTest {
         Tagger.writeLyricsOnly(f, lrc, lrcInLyricsField = true)
         val st = Tagger.readLyricsState(f)
         assertTrue(st.hasSylt) // writeLyricsOnly with LRC also writes SYLT
-        assertTrue(st.fieldIsLrc)
-        // A lyrics field that is LRC with SYLT already removed is still detected as synced via the field.
-        // Re-write only the USLT-style field by writing LRC then converting... already has both.
-        assertTrue(st.canPromoteLocal("mp3" == "mp3").not()) // has SYLT, no promote needed
+        // 1.40: the mp3 USLT is always plain, even with lrcInLyricsField.
+        assertFalse(st.fieldIsLrc)
+        assertTrue(st.hasSynced)
+        assertTrue(st.canPromoteLocal(true).not()) // has SYLT, no promote needed
+        // An older file with LRC only in USLT (no SYLT) is still detected and can be promoted.
+        val old = LyricsState(fieldText = lrc, hasSylt = false, syltLrc = null)
+        assertTrue(old.canPromoteLocal(true))
     }
 
     @Test fun flacWritesLrcInFieldWhenRequested() {

@@ -49,6 +49,7 @@ object LyricsTranslateManager {
     @Volatile var pendingMode: Mode = Mode.TRANSLATE
     @Volatile var pendingLayout: TranslationLayout = TranslationLayout.CONTINUATION
     @Volatile var lrcInField: Boolean = false
+    @Volatile var writeSylt: Boolean = true
 
     var onProgress: ((done: Int, total: Int, name: String?) -> Unit)? = null
     var onFinished: ((Summary) -> Unit)? = null
@@ -187,7 +188,7 @@ object LyricsTranslateManager {
                 val work = MusicRepository.workFor(backup)
                 try {
                     backup.copyTo(work, overwrite = true)
-                    Tagger.writeLyricsOnly(work, text, lrcInField)
+                    Tagger.writeLyricsOnly(work, text, lrcInField, writeSylt = writeSylt)
                     withContext(NonCancellable) { MusicRepository.writeBack(ctx, song, work, backup) }
                 } finally {
                     work.delete(); backup.delete()

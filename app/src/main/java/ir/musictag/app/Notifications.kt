@@ -216,6 +216,9 @@ object Notifications {
             parts.add(r.getString(R.string.summary_lyrics_converted, s.converted))
             parts.add(r.getString(R.string.summary_lyrics_already_synced, s.alreadySynced))
             parts.add(r.getString(R.string.summary_lyrics_not_found, s.notFound))
+        } else if (s.mode == LyricsConvertManager.Mode.CLEAN_STAMPS) {
+            parts.add(r.getString(R.string.summary_stamps_cleaned, s.converted))
+            parts.add(r.getString(R.string.summary_stamps_already_clean, s.alreadyPlain))
         } else {
             parts.add(r.getString(R.string.summary_lyrics_converted_plain, s.converted))
             parts.add(r.getString(R.string.summary_lyrics_already_plain, s.alreadyPlain))

@@ -91,7 +91,7 @@ object LegacyTrace {
                 if (u.description.isNullOrEmpty() && u.textEncoding.toInt() == 1 && u.language in setOf("eng", "per")) traits.add(Trait.USLT)
             }
             frames(v2, "SYLT").mapNotNull { it.body as? FrameBodySYLT }.firstOrNull()?.let { s ->
-                if (s.description.isNullOrEmpty() && s.textEncoding.toInt() == 1 && s.timeStampFormat == 2 && s.contentType == 1) traits.add(Trait.SYLT)
+                if ((s.description.isNullOrEmpty() || s.description == Tagger.SYLT_DESC_BOM) && s.textEncoding.toInt() == 1 && s.timeStampFormat == 2 && s.contentType == 1) traits.add(Trait.SYLT)
             }
             if (Id3Chapters.hasOurLayout(file)) {
                 val comm = frames(v2, "COMM").mapNotNull { it.body as? FrameBodyCOMM }.firstOrNull { it.description.isNullOrEmpty() }?.text

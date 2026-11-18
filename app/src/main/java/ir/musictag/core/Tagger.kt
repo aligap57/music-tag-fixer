@@ -72,6 +72,92 @@ object Tagger {
         fun canPromoteLocal(isMp3: Boolean) = fieldIsLrc && !hasSylt && isMp3
     }
 
+    /** Raw description bytes jaudiotagger leaves for [syltBody]: "ÿþ" (ISO-8859-1) + its 0x00 = FF FE 00, then our 00. */
+    internal const val SYLT_DESC_BOM = "\u00FF\u00FE"
+
+    /**
+     * An ID3 SYLT body as the spec wants it: encoding 1 (UTF-16), language, timestamp format 2 (ms), content type 1
+     * (lyrics), an empty UTF-16 description WITH its BOM (FF FE 00 00), then per line: BOM, UTF-16LE text, 00 00,
+     * 32-bit big-endian ms. jaudiotagger writes the description as a single-byte-terminated ISO string, so before
+     * 1.40 the description came out as a bare 00 00 (no BOM) — unlike USLT, mutagen and other taggers. The
+     * description "ÿþ" makes it write FF FE 00, and the payload's leading 00 completes the UTF-16 terminator.
+     */
+    fun syltBody(lang: String, lines: List<Pair<Int, String>>): FrameBodySYLT =
+        FrameBodySYLT(1, lang, 2, 1, SYLT_DESC_BOM, byteArrayOf(0) + Lyrics.syltBytes(lines.sortedBy { it.first }))
+
+    enum class CleanResult { CHANGED, ALREADY_CLEAN, NO_LYRICS }
+
+    /**
+     * "Remove timestamps from lyrics": the plain lyrics field gets plain text (no LRC timestamps or headers).
+     * mp3: the synced lyrics are kept in SYLT when [keepSylt] (an LRC that was only in USLT is moved to SYLT; an old
+     * SYLT without the description BOM is rewritten correctly); when not [keepSylt] any SYLT is removed.
+     * m4a / flac: when [lrcInFieldNonMp3] the LRC field is left as it is, otherwise it becomes plain.
+     * Only the lyrics frames are touched. With [dryRun] nothing is saved (used to find which songs need it).
+     */
+    fun cleanLyrics(file: File, keepSylt: Boolean, lrcInFieldNonMp3: Boolean, dryRun: Boolean = false): CleanResult {
+        if (!dryRun) WriteGuard.check(file)
+        val audio = AudioFileIO.read(file)
+        if (audio is MP3File) {
+            val tag = audio.iD3v2Tag ?: return CleanResult.NO_LYRICS
+            fun frames(id: String): List<org.jaudiotagger.tag.id3.AbstractID3v2Frame> {
+                val f = tag.getFrame(id)
+                return (when (f) { is List<*> -> f; null -> emptyList<Any>(); else -> listOf(f) })
+                    .filterIsInstance<org.jaudiotagger.tag.id3.AbstractID3v2Frame>()
+            }
+            val uslt = frames("USLT").mapNotNull { it.body as? org.jaudiotagger.tag.id3.framebody.FrameBodyUSLT }
+            val sylt = frames("SYLT").mapNotNull { it.body as? FrameBodySYLT }
+            if (uslt.isEmpty() && sylt.isEmpty()) return CleanResult.NO_LYRICS
+            val field = uslt.firstOrNull()?.lyric?.takeIf { it.isNotBlank() }
+            val fieldStamped = field != null && Lyrics.hasTimestamps(field)
+            val syltLines = sylt.firstOrNull()?.let { Lyrics.parseSylt(it.lyrics ?: ByteArray(0), it.textEncoding.toInt()) }.orEmpty()
+            val syltOldDesc = sylt.isNotEmpty() && sylt.first().description != SYLT_DESC_BOM
+            val fieldLines = if (fieldStamped && Lyrics.isLrc(field!!)) Lyrics.parseLrc(field) else emptyList()
+            val wantSylt = keepSylt && (syltLines.isNotEmpty() || fieldLines.isNotEmpty())
+            val changeUslt = fieldStamped || uslt.size > 1
+            val changeSylt = when {
+                !keepSylt -> sylt.isNotEmpty()
+                syltLines.isEmpty() -> fieldLines.isNotEmpty() || sylt.isNotEmpty()
+                else -> syltOldDesc || sylt.size > 1
+            }
+            if (!changeUslt && !changeSylt) return CleanResult.ALREADY_CLEAN
+            if (dryRun) return CleanResult.CHANGED
+            val plain = when {
+                field != null -> Lyrics.plainForField(field)
+                syltLines.isNotEmpty() -> Lyrics.toPlainLyrics(Lyrics.formatLrc(syltLines))
+                else -> ""
+            }
+            val lang = uslt.firstOrNull()?.language?.takeIf { it.length == 3 } ?: Lyrics.languageOf(plain)
+            fun frame(id: String): org.jaudiotagger.tag.id3.AbstractID3v2Frame =
+                if (tag is org.jaudiotagger.tag.id3.ID3v24Tag) org.jaudiotagger.tag.id3.ID3v24Frame(id) else ID3v23Frame(id)
+            if (changeUslt) {
+                tag.removeFrame("USLT")
+                if (plain.isNotBlank())
+                    tag.setFrame(frame("USLT").apply { body = org.jaudiotagger.tag.id3.framebody.FrameBodyUSLT(1.toByte(), lang, "", plain) })
+            }
+            if (changeSylt) {
+                tag.removeFrame("SYLT")
+                if (wantSylt) {
+                    val lines = syltLines.ifEmpty { fieldLines }
+                    val sLang = sylt.firstOrNull()?.language?.takeIf { it.length == 3 } ?: lang
+                    tag.setFrame(frame("SYLT").apply { body = syltBody(sLang, lines) })
+                }
+            }
+            audio.save()
+            return CleanResult.CHANGED
+        } else {
+            val tag = audio.tag ?: return CleanResult.NO_LYRICS
+            val field = tag.getFirst(FieldKey.LYRICS)?.takeIf { it.isNotBlank() } ?: return CleanResult.NO_LYRICS
+            if (!Lyrics.hasTimestamps(field)) return CleanResult.ALREADY_CLEAN
+            if (lrcInFieldNonMp3 && Lyrics.isLrc(field)) return CleanResult.ALREADY_CLEAN
+            if (dryRun) return CleanResult.CHANGED
+            val plain = Lyrics.plainForField(field)
+            tag.deleteField(FieldKey.LYRICS)
+            if (plain.isNotBlank()) tag.setField(FieldKey.LYRICS, plain)
+            audio.commit()
+            return CleanResult.CHANGED
+        }
+    }
+
     fun readLyricsState(file: File): LyricsState = try {
         val audio = AudioFileIO.read(file)
         if (audio is MP3File) {
@@ -97,7 +183,7 @@ object Tagger {
      * (m4a / flac still get LRC in the field when converting to synced, because they have no SYLT).
      * Every other tag (and the ID3 version / ID3v1) is left as it is; the MUSICTAGFIXER marker is not touched.
      */
-    fun writeLyricsOnly(file: File, text: String?, lrcInLyricsField: Boolean = false) {
+    fun writeLyricsOnly(file: File, text: String?, lrcInLyricsField: Boolean = false, writeSylt: Boolean = true) {
         WriteGuard.check(file)
         val parsed = text?.let { Lyrics.fromEditor(it) }
         val audio = AudioFileIO.read(file)
@@ -109,19 +195,21 @@ object Tagger {
             if (parsed != null) {
                 val (plain, lrc) = parsed
                 val lang = Lyrics.languageOf(plain)
-                val field = if (lrcInLyricsField && lrc != null) lrc else plain
-                tag.setFrame(frame("USLT").apply { body = org.jaudiotagger.tag.id3.framebody.FrameBodyUSLT(1.toByte(), lang, "", field) })
+                // USLT is the plain lyrics frame: never LRC timestamps (players show them as text). Synced goes to SYLT.
+                val field = Lyrics.plainForField(plain)
+                if (field.isNotBlank())
+                    tag.setFrame(frame("USLT").apply { body = org.jaudiotagger.tag.id3.framebody.FrameBodyUSLT(1.toByte(), lang, "", field) })
                 val synced = lrc?.let { Lyrics.parseLrc(it) }.orEmpty()
-                if (synced.isNotEmpty())
-                    tag.setFrame(frame("SYLT").apply { body = FrameBodySYLT(1, lang, 2, 1, "", byteArrayOf(0) + Lyrics.syltBytes(synced)) })
+                if (writeSylt && synced.isNotEmpty())
+                    tag.setFrame(frame("SYLT").apply { body = syltBody(lang, synced) })
             }
             audio.save()
         } else {
             val tag = audio.tagOrCreateAndSetDefault
             tag.deleteField(FieldKey.LYRICS)
             if (parsed != null) {
-                val stored = if (lrcInLyricsField && parsed.second != null) parsed.second!! else parsed.first
-                tag.setField(FieldKey.LYRICS, stored)
+                val stored = if (lrcInLyricsField && parsed.second != null) parsed.second!! else Lyrics.plainForField(parsed.first)
+                if (stored.isNotBlank()) tag.setField(FieldKey.LYRICS, stored)
             }
             audio.commit()
         }
@@ -208,10 +296,13 @@ object Tagger {
         set(FieldKey.ALBUM, info.album)
         set(FieldKey.YEAR, info.year)
         set(FieldKey.GENRE, info.genre)
+        val plainText = (info.plainLyrics ?: info.syncedLyrics?.let { Lyrics.lrcToPlain(it) })
+            ?.let { Lyrics.plainForField(it) }?.takeIf { it.isNotBlank() }
         val lyricsText = when {
             !options.writeLyrics -> null
-            options.lrcInLyricsField && info.syncedLyrics != null -> info.syncedLyrics
-            else -> info.plainLyrics ?: info.syncedLyrics?.let { Lyrics.lrcToPlain(it) }
+            // ID3 USLT is always plain text; LRC in the lyrics field is only for m4a / flac (no SYLT there).
+            tag !is AbstractID3v2Tag && options.lrcInLyricsField && info.syncedLyrics != null -> info.syncedLyrics
+            else -> plainText
         }
         val lang = if (Regex("[\\u0600-\\u06FF]").containsMatchIn(lyricsText ?: info.title ?: "")) "per" else "eng"
         if (!lyricsText.isNullOrBlank()) {
@@ -230,10 +321,12 @@ object Tagger {
             if (synced.isNotEmpty()) {
                 tag.removeFrame("SYLT")
                 val frame = ID3v23Frame("SYLT")
-                // jaudiotagger writes the empty description as a single 0x00; UTF-16 needs two.
-                frame.body = FrameBodySYLT(1, lang, 2, 1, "", byteArrayOf(0) + Lyrics.syltBytes(synced))
+                frame.body = syltBody(lang, synced)
                 tag.setFrame(frame)
             }
+        } else if (options.writeLyrics && !options.writeSylt && tag is AbstractID3v2Tag) {
+            // SYLT turned off in Settings: a re-fix also drops an old one.
+            tag.removeFrame("SYLT")
         }
         val cover = info.coverData
         if (cover != null) {

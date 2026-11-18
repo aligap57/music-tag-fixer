@@ -236,16 +236,34 @@ object Lyrics {
      * Multiple timestamps on one line become a single plain line.
      */
     fun toPlainLyrics(text: String): String {
-        val stampAll = Regex("\\[\\d{1,3}:\\d{1,2}(?:[.:]\\d{1,3})?]")
         val out = ArrayList<String>()
         for (raw in text.replace("\r\n", "\n").replace('\r', '\n').lines()) {
             val t = raw.trim()
             if (t.isEmpty()) continue
             if (lrcMetaLine(t)) continue
-            val s = stampAll.replace(t, " ").replace(Regex("\\s+"), " ").trim()
+            val s = wordStamp.replace(stampAll.replace(t, " "), " ").replace(Regex("\\s+"), " ").trim()
             if (s.isNotEmpty()) out.add(s)
         }
         return out.joinToString("\n")
+    }
+
+    private val stampAll = Regex("\\[\\d{1,3}:\\d{1,2}(?:[.:]\\d{1,3})?]")
+    /** Enhanced-LRC word stamps such as `<00:12.34>`. */
+    private val wordStamp = Regex("<\\d{1,3}:\\d{1,2}(?:[.:]\\d{1,3})?>")
+
+    /** True when any line carries an LRC timestamp (line or word) or an LRC header like `[ar:...]`. */
+    fun hasTimestamps(text: String): Boolean = text.lineSequence().any { raw ->
+        val t = raw.trim()
+        t.isNotEmpty() && (stampAll.containsMatchIn(t) || wordStamp.containsMatchIn(t) || lrcMetaLine(t))
+    }
+
+    /**
+     * Text for a plain lyrics field (ID3 USLT, or the m4a / flac lyrics field when LRC is not wanted there):
+     * never contains LRC timestamps or headers. Text without any is returned as it is (blank lines kept).
+     */
+    fun plainForField(text: String): String {
+        val t = text.replace("\r\n", "\n").replace('\r', '\n').trim()
+        return if (hasTimestamps(t)) toPlainLyrics(t) else t
     }
 
     /** Formats (timeMs, text) lines as LRC, hundredths of a second. */
