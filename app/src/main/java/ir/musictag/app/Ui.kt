@@ -541,6 +541,10 @@ fun MainScreen(vm: MainViewModel) {
     if (vm.repairDialogOpen.value) RepairDialog(vm)
     else if (vm.showRepairPrompt.value && songs.isNotEmpty() && !browse.settingsOpen.value) RepairPromptDialog(
         onRepair = { vm.openRepair() }, onLater = { vm.dismissRepairPrompt() })
+    vm.suspect.value?.let { st ->
+        SuspectDialog(st, onStop = { vm.stopSuspectScan() },
+            onShow = { vm.closeSuspect(); browse.setFilter(BrowseState.FILTER_REVIEW) }, onClose = { vm.closeSuspect() })
+    }
     if (browse.traceOpen.value) TraceResultsDialog(vm, songs.filter { it.id in probableIds }) { browse.setTraceOpen(false) }
     confirmRefix?.let { id ->
         AlertDialog(onDismissRequest = { confirmRefix = null },
@@ -551,7 +555,7 @@ fun MainScreen(vm: MainViewModel) {
     }
     val reviewEntry = detail?.let { ReviewStore.entries[it.id] }
     if (detail != null && reviewEntry != null && vm.status[detail.id] !is SongStatus.Working)
-        ReviewDialog(vm, detail, reviewEntry) { browse.openDetail(null) }
+        ReviewDialog(vm, detail, reviewEntry, onEditTags = { browse.openDetail(null); browse.openTags(detail.id) }) { browse.openDetail(null) }
     else detail?.let { s -> SongDetailDialog(s, vm.status[s.id], vm.player, onFix = {
             val anyway = CheckItMarks.has(s.id) || ir.musictag.core.LongFilePolicy.needsCheckIt(s.durationMs)
             vm.fix(listOf(s), anyway = anyway); browse.openDetail(null)
@@ -870,12 +874,11 @@ private fun StatusBadge(status: SongStatus?) {
 
 /** Needs review: the file's current tags next to the proposal (or one of up to 3 alternatives); Accept writes, Reject keeps. */
 @Composable
-private fun ReviewDialog(vm: MainViewModel, song: Song, entry: ReviewStore.Entry, onDismiss: () -> Unit) {
+private fun ReviewDialog(vm: MainViewModel, song: Song, entry: ReviewStore.Entry, onEditTags: () -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var choice by rememberSaveable(song.id) { mutableIntStateOf(0) }
     val idx = choice.coerceIn(0, maxOf(0, entry.candidates.size - 1))
     val proposed = entry.candidates.getOrNull(idx)
-    val busy = vm.reviewBusy.value
     var curThumb by remember(song.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var propThumb by remember(song.id, idx) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(song.id) {
@@ -884,81 +887,161 @@ private fun ReviewDialog(vm: MainViewModel, song: Song, entry: ReviewStore.Entry
     LaunchedEffect(song.id, idx) {
         propThumb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ReviewStore.thumb(ctx, song.id, idx) }
     }
+    val fileTitle = ir.musictag.core.FileNameParser.titleFromFileName(song.displayName, song.artist ?: proposed?.artist)
+    val offerFileTitle = ir.musictag.core.MatchCheck.meaningful(fileTitle) &&
+        ir.musictag.core.Text.norm(fileTitle) != ir.musictag.core.Text.norm(proposed?.title.orEmpty())
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
-            Column(Modifier.padding(16.dp)) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Warning, null, tint = warnColor)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.needs_review), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    }
-                    Text(song.displayName, style = MaterialTheme.typography.bodySmall, color = mutedColor)
-                    Spacer(Modifier.height(4.dp))
-                    Text(stringResource(R.string.review_explain), style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth()) {
-                        Spacer(Modifier.width(72.dp))
-                        Text(stringResource(R.string.review_current), Modifier.weight(1f), fontWeight = FontWeight.Bold, color = mutedColor)
-                        Text(stringResource(R.string.review_proposed), Modifier.weight(1f), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    }
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                        Text(stringResource(R.string.review_cover), Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium, color = mutedColor)
-                        for (b in listOf(curThumb, propThumb)) Box(Modifier.weight(1f)) {
-                            Box(Modifier.size(84.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer), Alignment.Center) {
-                                if (b != null) Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                else Text("—", color = mutedColor)
-                            }
-                        }
-                    }
-                    val cur = entry.current
-                    for ((label, a, b) in listOf(
-                        Triple(R.string.label_title, cur.title, proposed?.title),
-                        Triple(R.string.label_artist, cur.artist, proposed?.artist),
-                        Triple(R.string.label_album, cur.album, proposed?.album),
-                        Triple(R.string.label_year, cur.year, proposed?.year),
-                        Triple(R.string.label_genre, cur.genre, proposed?.genre),
-                    )) {
-                        HorizontalDivider()
-                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                            Text(stringResource(label), Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium, color = mutedColor)
-                            Text(a ?: "—", Modifier.weight(1f).padding(end = 6.dp), style = MaterialTheme.typography.bodyMedium)
-                            Text(b ?: "—", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (b != null && b != a) FontWeight.SemiBold else FontWeight.Normal)
-                        }
-                    }
-                    if (entry.candidates.size > 1) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(stringResource(R.string.review_alternatives), fontWeight = FontWeight.Bold)
-                        entry.candidates.forEachIndexed { i, c ->
-                            RadioRow("${c.artist ?: "?"} — ${c.title ?: "?"}  (${sourceName(c.source)})", i == idx) { choice = i }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.review_reason, entry.reason), style = MaterialTheme.typography.labelSmall, color = mutedColor)
+        ReviewContent(song.displayName, entry, idx, { choice = it }, curThumb, propThumb, vm.reviewBusy.value,
+            fileTitle.takeIf { offerFileTitle },
+            onReject = { vm.rejectReviews(listOf(song)); onDismiss() },
+            onAccept = { vm.acceptReviews(listOf(song to idx)); onDismiss() },
+            onAcceptFileTitle = { vm.acceptReviews(listOf(song to idx), titleOverride = fileTitle); onDismiss() },
+            onEditTags = onEditTags,
+            onCancel = onDismiss)
+    }
+}
+
+/** The review screen itself (also rendered for the release preview). */
+@Composable
+fun ReviewContent(
+    fileName: String, entry: ReviewStore.Entry, idx: Int, onChoice: (Int) -> Unit,
+    curThumb: android.graphics.Bitmap?, propThumb: android.graphics.Bitmap?, busy: Boolean, fileTitle: String?,
+    onReject: () -> Unit, onAccept: () -> Unit, onAcceptFileTitle: () -> Unit, onEditTags: () -> Unit, onCancel: () -> Unit,
+) {
+    val proposed = entry.candidates.getOrNull(idx)
+    Surface(Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Warning, null, tint = warnColor)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.needs_review), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
+                Text(fileName, style = MaterialTheme.typography.bodySmall, color = mutedColor)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.rejectReviews(listOf(song)); onDismiss() }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.review_reject))
-                    }
-                    Button(onClick = { vm.acceptReviews(listOf(song to idx)); onDismiss() }, enabled = !busy && proposed != null, modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.review_accept))
+                ReviewReasonCard(entry.reason)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.width(72.dp))
+                    Text(stringResource(R.string.review_current), Modifier.weight(1f), fontWeight = FontWeight.Bold, color = mutedColor)
+                    Text(stringResource(R.string.review_proposed), Modifier.weight(1f), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text(stringResource(R.string.review_cover), Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium, color = mutedColor)
+                    for (b in listOf(curThumb, propThumb)) Box(Modifier.weight(1f)) {
+                        Box(Modifier.size(84.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer), Alignment.Center) {
+                            if (b != null) Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            else Text("—", color = mutedColor)
+                        }
                     }
                 }
-                val fileTitle = ir.musictag.core.FileNameParser.titleFromFileName(song.displayName, song.artist ?: proposed?.artist)
-                if (ir.musictag.core.MatchCheck.meaningful(fileTitle) &&
-                    ir.musictag.core.Text.norm(fileTitle) != ir.musictag.core.Text.norm(proposed?.title.orEmpty())) {
-                    OutlinedButton(
-                        onClick = { vm.acceptReviews(listOf(song to idx), titleOverride = fileTitle); onDismiss() },
-                        enabled = !busy && proposed != null,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    ) { Text(stringResource(R.string.review_accept_filename_title, fileTitle)) }
+                val cur = entry.current
+                for ((label, a, b) in listOf(
+                    Triple(R.string.label_title, cur.title, proposed?.title),
+                    Triple(R.string.label_artist, cur.artist, proposed?.artist),
+                    Triple(R.string.label_album, cur.album, proposed?.album),
+                    Triple(R.string.label_year, cur.year, proposed?.year),
+                    Triple(R.string.label_genre, cur.genre, proposed?.genre),
+                )) {
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        Text(stringResource(label), Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium, color = mutedColor)
+                        Text(a ?: "—", Modifier.weight(1f).padding(end = 6.dp), style = MaterialTheme.typography.bodyMedium)
+                        Text(b ?: "—", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (b != null && b != a) FontWeight.SemiBold else FontWeight.Normal)
+                    }
                 }
-                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.cancel)) }
+                if (entry.candidates.isEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.review_no_candidate), style = MaterialTheme.typography.bodySmall, color = mutedColor)
+                }
+                if (entry.candidates.size > 1) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.review_alternatives), fontWeight = FontWeight.Bold)
+                    entry.candidates.forEachIndexed { i, c ->
+                        RadioRow("${c.artist ?: "?"} — ${c.title ?: "?"}  (${sourceName(c.source)})", i == idx) { onChoice(i) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onReject, enabled = !busy, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.review_reject))
+                }
+                Button(onClick = onAccept, enabled = !busy && proposed != null, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.review_accept))
+                }
+            }
+            if (entry.candidates.isEmpty()) {
+                OutlinedButton(onClick = onEditTags, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Text(stringResource(R.string.edit_tags))
+                }
+            }
+            if (fileTitle != null && proposed != null) {
+                OutlinedButton(onClick = onAcceptFileTitle, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Text(stringResource(R.string.review_accept_filename_title, fileTitle))
+                }
+            }
+            TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.cancel)) }
+        }
+    }
+}
+
+/** Why a song is under "Needs review", one line per [ir.musictag.core.ReviewReason] flag (older entries: raw text). */
+@Composable
+fun ReviewReasonCard(reason: String) {
+    val flags = ir.musictag.core.ReviewReason.decode(reason)
+    val lines: List<String> = if (flags == null) listOf(stringResource(R.string.review_explain), stringResource(R.string.review_reason, reason))
+    else flags.map { f ->
+        when (f.kind) {
+            ir.musictag.core.ReviewReason.Kind.MIX -> stringResource(R.string.reason_mix, f.detail)
+            ir.musictag.core.ReviewReason.Kind.MISMATCH ->
+                if (f.detail.isBlank()) stringResource(R.string.reason_mismatch_plain) else stringResource(R.string.reason_mismatch, f.detail)
+            ir.musictag.core.ReviewReason.Kind.DURATION, ir.musictag.core.ReviewReason.Kind.LONG_FILE -> {
+                val (a, b) = f.detail.split('/').map { it.toIntOrNull() }.let { (it.getOrNull(0)) to (it.getOrNull(1)) }
+                if (f.kind == ir.musictag.core.ReviewReason.Kind.LONG_FILE) stringResource(R.string.reason_long_file)
+                else stringResource(R.string.reason_duration, a?.let { ir.musictag.core.FullScan.formatTime(it.toDouble(), false) } ?: "?",
+                    b?.let { ir.musictag.core.FullScan.formatTime(it.toDouble(), false) } ?: "?")
+            }
+            ir.musictag.core.ReviewReason.Kind.RETRIED -> stringResource(R.string.reason_retried, f.detail.toIntOrNull() ?: 0)
+            ir.musictag.core.ReviewReason.Kind.NO_CONFIRM -> stringResource(R.string.reason_no_confirm)
+            ir.musictag.core.ReviewReason.Kind.AUDIT -> stringResource(R.string.reason_audit)
+        }
+    }
+    Surface(color = warnColor.copy(alpha = 0.12f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(10.dp)) {
+            if (flags != null) Text(stringResource(R.string.reason_title), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+            for (l in lines) Row(Modifier.padding(top = 4.dp)) {
+                Text("•", Modifier.padding(end = 6.dp), color = warnColor)
+                Text(l, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
+}
+
+/** Progress and result of "Check suspicious songs". */
+@Composable
+fun SuspectDialog(state: MainViewModel.SuspectState, onStop: () -> Unit, onShow: () -> Unit, onClose: () -> Unit) {
+    AlertDialog(onDismissRequest = { if (state.finished) onClose() },
+        title = { Text(stringResource(R.string.suspect_title)) },
+        text = {
+            Column {
+                if (!state.finished) {
+                    Text(if (state.total == 0) stringResource(R.string.suspect_reading)
+                        else stringResource(R.string.suspect_progress, minOf(state.done + 1, state.total), state.total))
+                    Spacer(Modifier.height(8.dp))
+                    if (state.total > 0) LinearProgressIndicator(progress = { state.done.toFloat() / state.total }, modifier = Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else Text(if (state.found > 0) stringResource(R.string.suspect_done, state.checked, state.found)
+                    else stringResource(R.string.suspect_none, state.checked))
+            }
+        },
+        confirmButton = {
+            if (!state.finished) TextButton(onClick = onStop) { Text(stringResource(R.string.stop)) }
+            else if (state.found > 0) TextButton(onClick = onShow) { Text(stringResource(R.string.suspect_show)) }
+            else TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
+        },
+        dismissButton = if (state.finished && state.found > 0) ({ TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } }) else null)
 }
 
 @Composable
@@ -1027,6 +1110,12 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 Text(stringResource(R.string.setting_repair_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
                 OutlinedButton(onClick = { onDismiss(); vm.openRepair() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     Text(stringResource(R.string.repair_button))
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.setting_suspect), fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.setting_suspect_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
+                OutlinedButton(onClick = { onDismiss(); vm.startSuspectScan() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Text(stringResource(R.string.suspect_button))
                 }
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()

@@ -842,6 +842,86 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
         }
     }
 
+    // ---------- Check suspicious songs (1.39) ----------
+
+    /** Progress / result of "Check suspicious songs"; null = dialog closed. */
+    data class SuspectState(val done: Int, val total: Int, val found: Int, val finished: Boolean, val checked: Int = 0)
+    val suspect = mutableStateOf<SuspectState?>(null)
+    private var suspectJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Looks at songs the app already fixed (not manual edits, not tracklists): tags that look like a radio show /
+     * mix / podcast, or that do not fit the file name, are put under "Needs review" with a proposal from a text search
+     * of the file name. Nothing is written; the user accepts, picks or rejects each one.
+     */
+    fun startSuspectScan() {
+        if (suspectJob?.isActive == true) return
+        if (backgroundJobRunning()) { message.value = UiMessage(R.string.msg_lyrics_convert_busy); return }
+        suspectJob = viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val list = songs.value
+            suspect.value = SuspectState(0, 0, 0, false)
+            val flagged = withContext(Dispatchers.IO) {
+                runCatching { FixedMarks.refresh(ctx, list) }
+                list.filter { s ->
+                    val m = FixedMarks.marks[s.id] ?: return@filter false
+                    !m.isFullScan && !m.source.equals("manual", true) && !ReviewStore.has(s.id) && !RejectedMarks.has(s)
+                }.mapNotNull { s ->
+                    val flags = ir.musictag.core.MatchCheck.audit(s.title, s.artist?.takeIf { it != "<unknown>" }, s.album, s.displayName)
+                    if (flags.isEmpty()) null else s to flags
+                }
+            }
+            val checked = list.count { FixedMarks.marks[it.id] != null }
+            suspect.value = SuspectState(0, flagged.size, 0, false, checked)
+            var found = 0
+            for ((i, pair) in flagged.withIndex()) {
+                val (song, flags) = pair
+                try {
+                    val (current, candidates) = withContext(Dispatchers.IO) { suspectProposal(ctx, song) }
+                    ReviewStore.put(ctx, song, ir.musictag.core.ReviewReason.encode(
+                        listOf(ir.musictag.core.ReviewReason.Flag(ir.musictag.core.ReviewReason.Kind.AUDIT)) + flags), current, candidates)
+                    BatchManager.status[song.id] = SongStatus.NeedsReview("audit")
+                    found++
+                } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
+                    android.util.Log.w("MusicTagFixer", "suspect ${song.displayName}: $e")
+                }
+                suspect.value = SuspectState(i + 1, flagged.size, found, false, checked)
+            }
+            suspect.value = SuspectState(flagged.size, flagged.size, found, true, checked)
+        }
+    }
+
+    fun stopSuspectScan() { suspectJob?.cancel(); suspect.value = suspect.value?.copy(finished = true) }
+    fun closeSuspect() { if (suspectJob?.isActive == true) suspectJob?.cancel(); suspect.value = null }
+
+    /** The file's current tags and up to 3 proposals: a text search of the file name, and the parsed name itself. */
+    private fun suspectProposal(ctx: Application, song: Song): Pair<ir.musictag.core.TrackInfo, List<ir.musictag.core.TrackInfo>> {
+        val current = runCatching {
+            val copy = MusicRepository.copyHeadToCache(ctx, song, "review")
+            try { ir.musictag.core.Tagger.readCurrent(copy) } finally { copy.delete() }
+        }.getOrDefault(ir.musictag.core.TrackInfo())
+        if (current.title == null) current.title = song.title
+        if (current.artist == null) current.artist = song.artist?.takeIf { it != "<unknown>" }
+        if (current.album == null) current.album = song.album
+        if ((current.coverData?.size ?: 0) > 4 * 1024 * 1024) current.coverData = null
+        val dur = (song.durationMs / 1000).toInt().takeIf { it > 0 }
+        // Only the file name: the tags are what is in doubt.
+        val hints = ir.musictag.core.SongHints(song.displayName, null, null, dur)
+        val out = ArrayList<ir.musictag.core.TrackInfo>()
+        val text = runCatching { ir.musictag.core.TextSearch.find(hints) }.getOrNull()
+        if (text != null && text.identified() && !ir.musictag.core.MatchCheck.sameTrack(text, current)) {
+            dur?.let { text.durationSec = it }
+            runCatching { Recognizer.enrichAndFetchCover(text, AndroidCoverNormalizer, wantLyrics = settings.writeLyrics, fileName = song.displayName) }
+            out.add(text)
+        }
+        val (fa, ft) = ir.musictag.core.FileNameParser.parse(song.displayName)
+        if (fa != null && ir.musictag.core.MatchCheck.meaningful(fa) && ir.musictag.core.MatchCheck.meaningful(ft)) {
+            val fn = ir.musictag.core.TrackInfo(title = ft, artist = fa, source = "filename")
+            if (out.none { ir.musictag.core.MatchCheck.sameTrack(it, fn) }) out.add(fn)
+        }
+        return current to out.take(ir.musictag.core.Verifier.MAX_CANDIDATES)
+    }
+
     // ---------- Needs review ----------
 
     val reviews get() = ReviewStore.entries

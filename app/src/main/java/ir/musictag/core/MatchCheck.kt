@@ -103,7 +103,16 @@ object MatchCheck {
         return t.count { it.isLetter() } >= 2
     }
 
-    /** From the file name ("Artist - Title" only) and existing tags (title + artist, unless they look automatic). */
+    /** Loose file-name guesses (see [FileNameParser.looseSplits]); the whole-name-as-title one has from == [LOOSE_TITLE]. */
+    const val LOOSE = "filename~"
+    const val LOOSE_TITLE = "filename~title"
+
+    private fun isName(e: Expectation) = e.from.startsWith("filename")
+
+    /**
+     * From the file name ("Artist - Title", or loose word splits for "Ebi-Shab-Geryeh") and existing tags
+     * (title + artist, unless they look automatic).
+     */
     fun expectations(h: SongHints): List<Expectation> {
         val out = ArrayList<Expectation>()
         val stem = h.fileName.substringBeforeLast('.')
@@ -112,7 +121,21 @@ object MatchCheck {
         if (tagTitle != null && tagArtist != null) out.add(Expectation(tagArtist, tagTitle, "tags"))
         val (fa, ft) = FileNameParser.parse(h.fileName)
         if (fa != null && meaningful(fa) && meaningful(ft)) out.add(Expectation(fa, ft, "filename"))
+        else for ((a, t) in FileNameParser.looseSplits(h.fileName)) {
+            if (!meaningful(t)) continue
+            out.add(if (a == null) Expectation(null, t, LOOSE_TITLE) else Expectation(a, t, LOOSE))
+        }
         return out
+    }
+
+    /** True when the file name or the tags say something a result can be compared with. */
+    fun hasHint(h: SongHints) = expectations(h).isNotEmpty()
+
+    /** "Ebi - Shab Geryeh" style text of what the file says (first expectation), for the review screen. */
+    fun hintText(exps: List<Expectation>): String {
+        val e = exps.firstOrNull { it.from == "filename" } ?: exps.firstOrNull { it.from == "tags" }
+            ?: exps.firstOrNull { it.from == LOOSE_TITLE } ?: exps.firstOrNull() ?: return ""
+        return listOfNotNull(e.artist, e.title).joinToString(" - ")
     }
 
     // ---------- verdict ----------
@@ -123,19 +146,81 @@ object MatchCheck {
      * allowed), or if the duration differs a lot.
      */
     fun check(result: TrackInfo, h: SongHints, fileDurationSec: Int?, strict: Boolean): Verdict {
-        val exps = expectations(h)
+        val all = expectations(h)
         val dur = durationProblem(result.catalogDurationSec, fileDurationSec, strict)
+        // A strict result must name the artist too: the loose whole-name guess has none.
+        val exps = if (strict) all.filter { it.from != LOOSE_TITLE }.ifEmpty { all } else all
         if (exps.isEmpty()) return if (dur != null) Verdict(false, dur) else Verdict.PASS
-        // Tags that contradict the file name may themselves be wrong (e.g. written by an earlier bad match):
-        // then the result has to fit the file name.
-        val fromName = exps.firstOrNull { it.from == "filename" }
-        val conflict = fromName != null && exps.any { it.from == "tags" && !fits(TrackInfo(title = it.title, artist = it.artist), fromName, false) }
-        val fits = if (conflict) fits(result, fromName!!, strict) else exps.any { fits(result, it, strict) }
+        val fits = fitsAny(result, exps, strict)
         return when {
             !fits -> Verdict(false, "differs from " + exps.joinToString(" / ") { "${it.from} \"${it.artist} - ${it.title}\"" }, exps)
             dur != null -> Verdict(false, dur, exps)
             else -> Verdict(true, "ok", exps)
         }
+    }
+
+    /**
+     * Tags that contradict the file name may themselves be wrong (e.g. written by an earlier bad match):
+     * then the result has to fit the file name.
+     */
+    private fun fitsAny(result: TrackInfo, exps: List<Expectation>, strict: Boolean): Boolean {
+        val names = exps.filter { isName(it) }
+        val conflict = names.isNotEmpty() && exps.any { t -> t.from == "tags" && names.none { n -> fits(TrackInfo(title = t.title, artist = t.artist), n, false) } }
+        return if (conflict) names.any { fits(result, it, strict) } else exps.any { fits(result, it, strict) }
+    }
+
+    /**
+     * 0..1: how well the result fits the best expectation (title and artist similarity averaged; an expectation
+     * without artist counts the title only). Null when the file says nothing usable.
+     */
+    fun score(result: TrackInfo, h: SongHints): Double? {
+        val exps = expectations(h).ifEmpty { return null }
+        return exps.maxOf { e ->
+            val t = maxOf(similarity(stripVersion(e.title), stripVersion(result.title.orEmpty())), similarity(e.title, result.title.orEmpty()))
+            if (e.artist == null) t else {
+                val a = if (artistMatches(e.artist, result.artist)) 1.0 else similarity(e.artist, result.artist.orEmpty())
+                val swapped = (similarity(e.artist, result.title.orEmpty()) + similarity(e.title, result.artist.orEmpty())) / 2
+                maxOf((t + a) / 2, swapped)
+            }
+        }
+    }
+
+    /** Full sanity verdict: [check] plus radio-show / mix / podcast detection, as review flags. */
+    data class Assessment(val ok: Boolean, val flags: List<ReviewReason.Flag>, val score: Double?)
+
+    fun assess(result: TrackInfo, h: SongHints, fileDurationSec: Int?, strict: Boolean): Assessment {
+        val v = check(result, h, fileDurationSec, strict)
+        val flags = ArrayList<ReviewReason.Flag>()
+        val mix = MixTitle.reviewReason(result.title, result.album, h.fileName, h.title, result.artist) != null
+        if (mix) flags.add(ReviewReason.Flag(ReviewReason.Kind.MIX, result.title.orEmpty()))
+        else if (MixTitle.albumLooksLikeShow(result.album) && v.expectations.isNotEmpty() &&
+            !(v.ok && fitsAny(result, v.expectations, true))) {
+            // Album of a radio show / DJ mix and not clearly the file's song: suspicious too.
+            flags.add(ReviewReason.Flag(ReviewReason.Kind.MIX, result.album.orEmpty()))
+        }
+        if (!v.ok) {
+            val dur = durationProblem(result.catalogDurationSec, fileDurationSec, strict)
+            val fitsName = v.expectations.isEmpty() || fitsAny(result, if (strict) v.expectations.filter { it.from != LOOSE_TITLE }.ifEmpty { v.expectations } else v.expectations, strict)
+            if (!fitsName) flags.add(ReviewReason.Flag(ReviewReason.Kind.MISMATCH, hintText(v.expectations)))
+            if (dur != null) flags.add(ReviewReason.Flag(ReviewReason.Kind.DURATION, "${fileDurationSec}/${result.catalogDurationSec}"))
+        }
+        return Assessment(flags.isEmpty(), flags, score(result, h))
+    }
+
+    /**
+     * Offline check of tags already in a file ("Check suspicious songs"): radio / mix titles, or tags that do not
+     * fit the file name at all. Empty = looks fine. Nothing is flagged without a meaningful title in the tags.
+     */
+    fun audit(title: String?, artist: String?, album: String?, fileName: String): List<ReviewReason.Flag> {
+        if (!meaningful(title)) return emptyList()
+        val flags = ArrayList<ReviewReason.Flag>()
+        val tags = TrackInfo(title = title, artist = artist?.takeIf { meaningful(it) }, album = album)
+        if (MixTitle.reviewReason(title, album, fileName, null, tags.artist) != null) flags.add(ReviewReason.Flag(ReviewReason.Kind.MIX, title!!))
+        val names = expectations(SongHints(fileName, null, null, null))
+        if (names.isNotEmpty() && names.none { fits(tags, it, false) }) flags.add(ReviewReason.Flag(ReviewReason.Kind.MISMATCH, hintText(names)))
+        else if (flags.isEmpty() && MixTitle.albumLooksLikeShow(album) && names.isNotEmpty() && names.none { fits(tags, it, true) })
+            flags.add(ReviewReason.Flag(ReviewReason.Kind.MIX, album!!))
+        return flags
     }
 
     fun fits(r: TrackInfo, e: Expectation, strict: Boolean): Boolean {

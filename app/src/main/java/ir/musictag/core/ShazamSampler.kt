@@ -252,7 +252,7 @@ object ShazamSampler {
     }
 
     /** Positions tried for a confirmation sample, in order. */
-    private val CONFIRM_POSITIONS = listOf(0.3, 0.7, 0.5, 0.2, 0.8, 0.4, 0.6)
+    private val CONFIRM_POSITIONS = listOf(0.2, 0.5, 0.8, 0.3, 0.7, 0.4, 0.6)
     const val CONFIRM_MIN_DISTANCE_SEC = 30.0
 
     /**
@@ -267,15 +267,19 @@ object ShazamSampler {
         report: RecognitionReport = RecognitionReport(),
         log: (String) -> Unit = {},
         onWait: (Long) -> Unit = {},
+        /** Starts already sampled (the doubtful one and earlier confirmations); the new start is added. */
+        tried: MutableList<Double> = ArrayList(),
         send: (ShazamSignature.Fingerprint) -> TrackInfo?,
     ): TrackInfo? {
         val duration = audio.durationSec ?: durationHint
+        if (avoidStartSec != null && tried.none { kotlin.math.abs(it - avoidStartSec) < 0.01 }) tried.add(avoidStartSec)
         for (pos in CONFIRM_POSITIONS) {
             CancelToken.checkCurrent()
             val (pcm, start) = scan(audio, duration, pos) ?: continue
             val pick = loudest(pcm, start) ?: continue
             if (pick.db < QUIET_DB) continue
-            if (avoidStartSec != null && kotlin.math.abs(pick.startSec - avoidStartSec) < CONFIRM_MIN_DISTANCE_SEC) continue
+            if (tried.any { kotlin.math.abs(pick.startSec - it) < CONFIRM_MIN_DISTANCE_SEC }) continue
+            tried.add(pick.startSec)
             ShazamRateLimiter.awaitGap(onWait)
             val fp = ShazamSignature.fingerprint(slice(pick, SAMPLE_SEC))
             if (fp.peakCount == 0) continue
@@ -285,7 +289,7 @@ object ShazamSampler {
             r?.sampleStartSec = pick.startSec
             return r?.takeIf { it.identified() }
         }
-        log("shazam confirm: no position ${CONFIRM_MIN_DISTANCE_SEC.toInt()} s away from the first sample")
+        log("shazam confirm: no position ${CONFIRM_MIN_DISTANCE_SEC.toInt()} s away from the samples already taken")
         return null
     }
 

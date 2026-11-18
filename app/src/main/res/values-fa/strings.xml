@@ -394,4 +394,24 @@
     <string name="repair_more_names">…و %1$d مورد دیگه</string>
     <string name="setting_sylt">متن آهنگ همزمان (SYLT)</string>
     <string name="setting_sylt_desc">متن زمان‌دار رو علاوه بر متن آهنگ توی یه فریم SYLT هم ذخیره می‌کنه (mp3). اگه خاموش باشه فقط متن آهنگ نوشته میشه.</string>
+    <!-- 1.39: match sanity check / suspicious songs -->
+    <string name="setting_suspect">بررسی آهنگ‌های مشکوک</string>
+    <string name="setting_suspect_desc">آهنگ‌هایی را که برنامه قبلاً درست کرده نگاه می‌کند و آن‌هایی را که تگشان شبیه برنامه‌ی رادیویی، میکس یا پادکست است یا با نام فایل جور نیست برای بررسی کنار می‌گذارد. تا تأیید نکنید چیزی عوض نمی‌شود.</string>
+    <string name="suspect_button">بررسی مشکوک‌ها</string>
+    <string name="suspect_title">آهنگ‌های مشکوک</string>
+    <string name="suspect_reading">در حال خواندن تگ‌ها…</string>
+    <string name="suspect_progress">پیدا کردن پیشنهاد %1$d از %2$d…</string>
+    <string name="suspect_done">%1$d آهنگ درست‌شده بررسی شد؛ %2$d آهنگ نیاز به بررسی دارد. از فیلتر «نیاز به بررسی» بازشان کنید.</string>
+    <string name="suspect_none">%1$d آهنگ درست‌شده بررسی شد؛ مورد مشکوکی پیدا نشد.</string>
+    <string name="suspect_show">نمایش</string>
+    <string name="reason_title">چرا نوشته نشد</string>
+    <string name="reason_mix">نتیجه شبیه برنامه‌ی رادیویی، میکس یا پادکست است: «%1$s»</string>
+    <string name="reason_mismatch">با نام فایل / تگ‌ها جور نیست: «%1$s»</string>
+    <string name="reason_mismatch_plain">با نام فایل / تگ‌ها جور نیست</string>
+    <string name="reason_duration">مدت خیلی فرق دارد: فایل %1$s، آهنگ پیداشده %2$s</string>
+    <string name="reason_long_file">فایل طولانی است و آهنگ پیداشده خیلی کوتاه‌تر (میکس یا پادکست؟)</string>
+    <string name="reason_retried">%1$d نمونه‌ی دیگر از جاهای مختلف آهنگ هم به شازم فرستاده شد ولی نتیجه‌ی جوری نیامد</string>
+    <string name="reason_no_confirm">سرویس‌های دیگر و جستجو با نام فایل هم نتیجه‌ی جوری پیدا نکردند</string>
+    <string name="reason_audit">در «بررسی آهنگ‌های مشکوک» پیدا شد؛ ستون «فعلی» همان چیزی است که الان در فایل است</string>
+    <string name="review_no_candidate">پیشنهادی پیدا نشد. «رد» فایل را همان‌طور نگه می‌دارد؛ می‌توانید تگ‌ها را دستی هم ویرایش کنید.</string>
 </resources>

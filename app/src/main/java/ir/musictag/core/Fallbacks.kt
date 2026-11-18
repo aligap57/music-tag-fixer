@@ -209,6 +209,23 @@ object FileNameParser {
     }
 
     /**
+     * Loose guesses for names without an " - " separator, e.g. "Ebi-Shab-Geryeh-320.mp3" or "Ebi Shab Geryeh.mp3":
+     * every split of the words into (artist, title), plus the whole name as a title (artist null).
+     * Empty when [parse] already found "Artist - Title" or the name has fewer than 2 real words
+     * ("track01", "AUD-20230101-WA0001", "Retrida").
+     */
+    fun looseSplits(fileName: String): List<Pair<String?, String>> {
+        if (parse(fileName).first != null) return emptyList()
+        val words = clean(fileName).split(Regex("[\\s\\-–—_.|]+")).map { it.trim() }
+            .filter { it.isNotEmpty() && it.none(Char::isDigit) && it.count(Char::isLetter) >= 2 }
+        if (words.size < 2 || words.size > 7) return emptyList()
+        val out = ArrayList<Pair<String?, String>>()
+        out.add(null to words.joinToString(" "))
+        for (k in 1 until words.size) out.add(words.take(k).joinToString(" ") to words.drop(k).joinToString(" "))
+        return out
+    }
+
+    /**
      * Title guess for the tag editor and mix-title review: strips extension, bitrates ("-320"),
      * junk, and a leading artist name. "Amir-Tataloo-Didi-320.mp3" -> "Didi".
      */
@@ -353,6 +370,8 @@ object TextSearch {
         val parsed = FileNameParser.parse(h.fileName)
         if (parsed.second.isNotBlank()) out.add(parsed)
         if (tagTitle != null && tagArtist == null) out.add(parsed.first to FileNameParser.parse("$tagTitle.x").second)
+        // "Ebi-Shab-Geryeh": the first word(s) as the artist (at most 2 guesses, so few requests).
+        FileNameParser.looseSplits(h.fileName).filter { it.first != null }.take(2).forEach { out.add(it) }
         return out.distinct()
     }
 

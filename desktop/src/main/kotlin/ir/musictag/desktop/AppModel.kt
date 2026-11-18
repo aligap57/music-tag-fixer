@@ -285,6 +285,7 @@ class AppModel {
                 return
             }
             val options = Tagger.Options(writeLyrics, lrcInField)
+            val triedStarts = ArrayList<Double>()
             val outcome = Verifier.verify(
                 first, hints, hints.durationSec,
                 enrich = { info ->
@@ -301,7 +302,7 @@ class AppModel {
                         status = SongStatus.Confirming
                         message = S.confirming
                     }
-                    Recognizer.confirmShazam(audio, hints, doubtful.sampleStartSec, report, onWait, log)
+                    Recognizer.confirmShazam(audio, hints, doubtful.sampleStartSec, report, onWait, log, triedStarts)
                 },
                 textSearch = { h -> TextSearch.find(h) },
                 log = log, longFile = longFile,
@@ -314,7 +315,7 @@ class AppModel {
             if (outcome.needsReview) {
                 item.ui {
                     status = SongStatus.Review
-                    reviewReason = outcome.reason
+                    reviewReason = ir.musictag.core.ReviewReason.describe(outcome.reason)
                     message = S.review
                 }
                 ShazamRateLimiter.release()

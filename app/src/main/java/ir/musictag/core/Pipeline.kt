@@ -145,10 +145,39 @@ object Recognizer {
         return null
     }
 
-    /** One confirmation sample (via the rate limiter) away from the doubtful one; null = no match. */
+    /** One confirmation sample (via the rate limiter) away from the doubtful one and [tried]; null = no match. */
     fun confirmShazam(audio: AudioSource, hints: SongHints, avoidStartSec: Double?, report: RecognitionReport = RecognitionReport(),
-                      onWait: (Long) -> Unit = {}, log: (String) -> Unit = {}): TrackInfo? =
-        ShazamSampler.confirm(audio, hints.durationSec?.toDouble(), avoidStartSec, report, log, onWait, ::shazamSend)
+                      onWait: (Long) -> Unit = {}, log: (String) -> Unit = {}, tried: MutableList<Double> = ArrayList()): TrackInfo? =
+        ShazamSampler.confirm(audio, hints.durationSec?.toDouble(), avoidStartSec, report, log, onWait, tried, ::shazamSend)
+
+    /**
+     * Second opinions for a doubtful match: AcoustID, AudD and ACRCloud (those with keys), each asked once,
+     * except [skip] (the service that gave the doubtful result). Errors count as no answer.
+     */
+    fun otherServices(audio: AudioSource, hints: SongHints, keys: ServiceKeys, report: RecognitionReport, skip: String?,
+                      log: (String) -> Unit = {}): List<TrackInfo> {
+        val out = ArrayList<TrackInfo>()
+        fun ask(name: String, block: () -> TrackInfo?) {
+            if (name == skip) return
+            try {
+                CancelToken.checkCurrent()
+                val r = block()
+                log("check: $name -> ${r?.let { "${it.artist} - ${it.title}" } ?: "no match"}")
+                if (r != null && r.identified()) out.add(r)
+            } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { log("check: $name failed: ${e.message}") }
+        }
+        if (keys.acoustIdKey.isNotBlank()) ask("acoustid") {
+            val pcm = audio.head11k(120) ?: return@ask null
+            val fp = Chromaprint.encode(Chromaprint.rawFingerprint(pcm))
+            AcoustId.lookup(keys.acoustIdKey.trim(), fp, hints.durationSec ?: (pcm.size / Chromaprint.SAMPLE_RATE))
+        }
+        val wav = lazy { FallbackSample.wav(audio, hints, report) }
+        if (keys.auddToken.isNotBlank()) ask("audd") { wav.value?.let { AudD.recognize(keys.auddToken.trim(), it) } }
+        if (keys.acrHost.isNotBlank() && keys.acrAccessKey.isNotBlank() && keys.acrSecret.isNotBlank()) ask("acrcloud") {
+            wav.value?.let { AcrCloud.recognize(keys.acrHost, keys.acrAccessKey.trim(), keys.acrSecret.trim(), it) }
+        }
+        return out
+    }
 
     private fun serviceName(id: String) = when (id) {
         "shazam" -> "Shazam"; "acoustid" -> "AcoustID"; "audd" -> "AudD"; "acrcloud" -> "ACRCloud"

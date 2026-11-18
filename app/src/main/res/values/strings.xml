@@ -395,4 +395,24 @@
     <string name="repair_more_names">…and %1$d more</string>
     <string name="setting_sylt">Synced lyrics frame (SYLT)</string>
     <string name="setting_sylt_desc">Also store the time-synced lyrics as an ID3 SYLT frame (mp3). Turn off to keep only the lyrics text; the LRC text can still be kept in the lyrics field.</string>
+    <!-- 1.39: match sanity check / suspicious songs -->
+    <string name="setting_suspect">Check suspicious songs</string>
+    <string name="setting_suspect_desc">Looks at songs the app already fixed and lists those whose tags look like a radio show, mix or podcast, or do not fit the file name. Nothing changes until you approve.</string>
+    <string name="suspect_button">Check suspicious</string>
+    <string name="suspect_title">Suspicious songs</string>
+    <string name="suspect_reading">Reading tags…</string>
+    <string name="suspect_progress">Finding a proposal %1$d of %2$d…</string>
+    <string name="suspect_done">%1$d fixed songs checked; %2$d need review. Open them from the “Needs review” filter.</string>
+    <string name="suspect_none">%1$d fixed songs checked; nothing suspicious found.</string>
+    <string name="suspect_show">Show them</string>
+    <string name="reason_title">Why it was held back</string>
+    <string name="reason_mix">The result looks like a radio show, mix or podcast: “%1$s”</string>
+    <string name="reason_mismatch">It does not fit the file name / tags: “%1$s”</string>
+    <string name="reason_mismatch_plain">It does not fit the file name / tags</string>
+    <string name="reason_duration">Length differs a lot: file %1$s, found song %2$s</string>
+    <string name="reason_long_file">A long file containing a much shorter song (mix or podcast?)</string>
+    <string name="reason_retried">%1$d more Shazam samples from other parts of the song gave no fitting result</string>
+    <string name="reason_no_confirm">The other services and a search by file name found nothing that fits</string>
+    <string name="reason_audit">Found by “Check suspicious songs”: “Current” is what the file has now</string>
+    <string name="review_no_candidate">No proposal found. Reject keeps the file as it is; you can also edit the tags by hand.</string>
 </resources>

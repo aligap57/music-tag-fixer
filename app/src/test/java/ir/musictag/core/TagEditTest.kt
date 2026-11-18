@@ -79,7 +79,7 @@ class TagEditTest {
         val hints = SongHints("Amir-Tataloo-Didi-320.mp3", null, null, 240)
         val out = Verifier.verify(first, hints, 240, enrich = {}, confirm = { null }, textSearch = { null })
         assertTrue(out.needsReview)
-        assertTrue(out.reason.startsWith(MixTitle.REASON))
+        assertTrue(ReviewReason.decode(out.reason)!!.any { it.kind == ReviewReason.Kind.MIX })
         assertTrue(out.candidates.any { it.title == "Didi" && it.artist == "Amir Tataloo" })
         assertEquals("Didi", out.info.title)
     }
@@ -93,7 +93,7 @@ class TagEditTest {
         }, textSearch = { null })
         assertFalse(out.needsReview)
         assertEquals("Didi", out.info.title)
-        assertEquals("confirmed by second sample", out.reason)
+        assertEquals("confirmed by another sample", out.reason)
     }
 
     @Test fun verifierWritesWhenFileNameAlreadyLooksLikeAMix() {

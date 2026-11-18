@@ -444,8 +444,9 @@ object BatchManager {
         ir.musictag.core.ShazamRateLimiter.awaitGap(onWait)
         val log: (String) -> Unit = { android.util.Log.i("MusicTagFixer", "${song.displayName}: $it") }
         val first = Recognizer.identifyWithFallbacks(audio, hints, keys, report, onWait, longFile, log) ?: return null
-        // Sanity check against the file name / existing tags and the length; a doubtful Shazam result gets one
-        // more sample from elsewhere in the track, otherwise the song waits for review instead of being written.
+        // Sanity check against the file name / existing tags, radio / mix titles and the length; a doubtful result
+        // gets more samples, the other services and a text search, otherwise the song waits for review.
+        val triedStarts = ArrayList<Double>()
         val outcome = ir.musictag.core.Verifier.verify(first, hints, hints.durationSec,
             enrich = { info ->
                 hints.durationSec?.let { info.durationSec = it }
@@ -455,10 +456,14 @@ object BatchManager {
             },
             confirm = { doubtful ->
                 status[song.id] = SongStatus.Working(R.string.step_confirming)
-                Recognizer.confirmShazam(audio, hints, doubtful.sampleStartSec, report, onWait, log)
+                Recognizer.confirmShazam(audio, hints, doubtful.sampleStartSec, report, onWait, log, triedStarts)
             },
             textSearch = { h -> ir.musictag.core.TextSearch.find(h) },
-            log = log, longFile = longFile)
+            log = log, longFile = longFile,
+            others = { doubtful ->
+                status[song.id] = SongStatus.Working(R.string.step_confirming)
+                Recognizer.otherServices(audio, hints, keys, report, doubtful.source, log)
+            })
         CancelToken.checkCurrent()
         if (outcome.needsReview) {
             val current = runCatching {

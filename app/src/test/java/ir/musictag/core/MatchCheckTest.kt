@@ -95,11 +95,18 @@ class MatchCheckTest {
         val ok = Verifier.verify(shazam("Tinlicker & Robert Miles", "Children"), h, 402, enrich,
             confirm = { confirms++; shazam("Angelov", "Retrida") }, textSearch = { null })
         assertFalse(ok.needsReview); assertEquals("Retrida", ok.info.title); assertEquals(1, confirms)
-        // Second sample says the same wrong thing -> review; text search result offered (first, as it fits).
-        val rev = Verifier.verify(shazam("Tinlicker & Robert Miles", "Children"), h, 402, enrich,
+        // Other samples say the same wrong thing -> a text search result that strictly fits the file name is used (1.39).
+        val viaText = Verifier.verify(shazam("Tinlicker & Robert Miles", "Children"), h, 402, enrich,
             confirm = { shazam("Tinlicker & Robert Miles", "Children (Extended)") },
             textSearch = { TrackInfo(title = "Retrida (Original Mix)", artist = "Angelov", source = "deezer-text") })
-        assertTrue(rev.needsReview); assertEquals(2, rev.candidates.size); assertEquals("Angelov", rev.info.artist)
+        assertFalse(viaText.needsReview); assertEquals("Angelov", viaText.info.artist)
+        // ... and a text result that does not fit is only offered: review, the fitting-most first.
+        val rev = Verifier.verify(shazam("Tinlicker & Robert Miles", "Children"), h, 402, enrich,
+            confirm = { shazam("Tinlicker & Robert Miles", "Children (Extended)") },
+            textSearch = { TrackInfo(title = "Retrida Sunrise", artist = "Someone Else", source = "deezer-text") })
+        assertTrue(rev.needsReview); assertEquals(3, rev.candidates.size)
+        // What the file name says comes first, as it is the only fitting choice.
+        assertEquals("filename", rev.info.source); assertEquals("Angelov", rev.info.artist); assertEquals("Retrida", rev.info.title)
         // A fitting result needs no confirmation request.
         confirms = 0
         assertFalse(Verifier.verify(shazam("Angelov", "Retrida"), h, 402, enrich, { confirms++; null }, { null }).needsReview)
