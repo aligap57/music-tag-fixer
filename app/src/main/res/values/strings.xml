@@ -448,4 +448,12 @@
     <string name="player_playlist_empty">None of this playlist\'s songs were found on the phone.</string>
     <string name="setting_start_player">Open in Player</string>
     <string name="setting_start_player_desc">Start the app on the Player screen (your .m3u playlists) instead of the song list.</string>
+    <string name="last_error_title">Last error</string>
+    <string name="last_error_desc">The app saves the last crash here. If it closes unexpectedly, open this and send it to the developer.</string>
+    <string name="last_error_none">No error saved.</string>
+    <string name="last_error_copy">Copy</string>
+    <string name="last_error_share">Share</string>
+    <string name="last_error_clear">Delete</string>
+    <string name="last_error_copied">Copied</string>
+    <string name="player_back">Back</string>
 </resources>

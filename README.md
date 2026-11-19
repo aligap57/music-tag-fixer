@@ -707,3 +707,14 @@ Tests: `M3uPlayerTest` (Samsung-style relative export with #EXTINF, Windows sepa
 
 In the Player screen, long-pressing a song opens the same song info sheet as tapping a song on the main list (Play, Lyrics, Edit tags, Edit lyrics, Convert to synced, Fix, Close, Full scan), instead of jumping straight to Edit tags.
 
+## 1.43 (versionCode 44)
+
+Fixes:
+- **App closed on the first start.** `MainViewModel` started an IO coroutine (stale-file cleanup, then "refresh storage numbers") in an `init` block, but the `storage` field it writes was declared further down the class. On a slow cold start (first launch) the worker could finish before the constructor reached that line and hit a null field → uncaught `NullPointerException` on a worker thread → the process died; the second start was fast enough to win the race. The field is now declared before the `init` block and the call is wrapped. Reproduced in a Robolectric launch test (NPE on `DefaultDispatcher-worker`). Not a dark-mode problem: the night-mode call was moved to `Application.onCreate` anyway so no Activity can be recreated while starting.
+- **Player screen had no way back.** The Player top bar now always has a back arrow, and system back / the back gesture goes: open playlist → list of playlists → main song list (it no longer exits the app from the Player). The ✏️ button still jumps to the tag list.
+- Startup steps that can fail without mattering (idle notification, reload bookkeeping, the intent handler) no longer close the app.
+
+New:
+- Settings → «آخرین خطا»: the last uncaught exception (any thread) is saved to `filesDir/last-crash.txt` with version/device info; copy, share or delete it there.
+
+Tests: `StartupSmokeTest` (Robolectric, dark mode, permission on/off, theme settings, Player start, 15 repeated cold starts: no exception may reach the uncaught handler; crash-log round trip).

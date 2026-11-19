@@ -73,7 +73,7 @@ class PlayerModeScreenshotTest {
                     AppTheme(ThemeMode.DARK) {
                         Box(Modifier.padding(top = 36.dp)) {
                             PlayerFrame(
-                                title = "پلیر", onBack = null, onRefresh = {}, onTags = {}, onSettings = {},
+                                title = "پلیر", onBack = {}, onRefresh = {}, onTags = {}, onSettings = {},
                                 bottom = {
                                     MiniPlayerBarContent(title = "Whiskey In the Jar", artist = "Metallica", cover = cover(s[8]).asImageBitmap(),
                                         playing = true, onOpen = {}, onPrevious = {}, onToggle = {}, onNext = {}, onStop = {})

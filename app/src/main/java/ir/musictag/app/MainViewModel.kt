@@ -228,6 +228,13 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     private var permissionResult: CompletableDeferred<Boolean>? = null
     private var preparing = false
 
+    /**
+     * Must be declared BEFORE the init block below: that block starts an IO coroutine which writes to it. When it was
+     * declared further down, the coroutine could win the race against the constructor and hit a null field (NPE on a
+     * worker thread = the app closing right after it opened; seen on the first, slow, cold start).
+     */
+    val storage = mutableStateOf(StorageState())
+
     init {
         // A song left half-written by a crash is put back; stale work files are removed.
         viewModelScope.launch(Dispatchers.IO) {
@@ -236,7 +243,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
             if (rec != null && rec.restored > 0) message.value = UiMessage(R.string.msg_journal_restored)
             // Stale temporary copies and "Repair all" originals older than 7 days are removed on every start.
             runCatching { StorageCleanup.run(ctx) }
-            refreshStorageNow()
+            runCatching { refreshStorageNow() }
         }
         ReviewStore.load(getApplication())
         MixMarks.load(getApplication())
@@ -268,6 +275,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
             }
             songs.value = list
             loading.value = false
+            try {
             if (list.isNotEmpty()) browse.retainSelection(list.mapTo(HashSet()) { it.id })
             // Already-fixed markers: cache first, then read the files' tags in the background.
             withContext(Dispatchers.IO) { runCatching { FixedMarks.refresh(getApplication(), list) } }
@@ -287,6 +295,12 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                 }
             }
             if (fixMissingRequested) { if (list.isEmpty()) fixMissingRequested = false else maybeFixMissing() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The list is already shown; a failure in the marks/bookkeeping afterwards must not close the app.
+                CrashLog.note(getApplication(), "reload bookkeeping", e)
+            }
         }
     }
 
@@ -369,7 +383,6 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                             val freeBytes: Long = 0, val totalBytes: Long = 0) {
         val low get() = RepairManager.isLowStorage(freeBytes, totalBytes)
     }
-    val storage = mutableStateOf(StorageState())
     val repairKeepBackups = mutableStateOf(true)
     fun setRepairKeepBackups(v: Boolean) { repairKeepBackups.value = v; RepairManager.keepBackups = v }
 

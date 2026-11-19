@@ -1244,6 +1244,10 @@ internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 KeyField(stringResource(R.string.key_acr_host), k.acrHost, secret = false) { vm.setKeys(vm.keys.value.copy(acrHost = it)) }
                 KeyField(stringResource(R.string.key_acr_access), k.acrAccessKey) { vm.setKeys(vm.keys.value.copy(acrAccessKey = it)) }
                 KeyField(stringResource(R.string.key_acr_secret), k.acrSecret) { vm.setKeys(vm.keys.value.copy(acrSecret = it)) }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                LastErrorSection()
             }
         })
 }
@@ -1797,6 +1801,38 @@ fun SongDetailServicesPreview(
             Spacer(Modifier.height(8.dp))
             NotFoundSummary(SongStatus.NotFound(samples, quietSkipped, attempts))
             ServiceAttemptsList(attempts)
+        }
+    }
+}
+
+/** Settings → «آخرین خطا»: the last uncaught exception saved by [CrashLog], with copy / share / delete. */
+@Composable
+private fun LastErrorSection() {
+    val ctx = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var text by remember { mutableStateOf(CrashLog.read(ctx)) }
+    Text(stringResource(R.string.last_error_title), fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.last_error_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
+    val t = text
+    if (t == null) {
+        Text(stringResource(R.string.last_error_none), style = MaterialTheme.typography.bodySmall, color = mutedColor, modifier = Modifier.padding(top = 4.dp))
+    } else {
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(t.take(1500), style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                modifier = Modifier.padding(top = 6.dp))
+        }
+        val copied = stringResource(R.string.last_error_copied)
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = {
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString(t))
+                android.widget.Toast.makeText(ctx, copied, android.widget.Toast.LENGTH_SHORT).show()
+            }) { Text(stringResource(R.string.last_error_copy)) }
+            FilledTonalButton(onClick = {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, t).putExtra(android.content.Intent.EXTRA_SUBJECT, "Music Tag Fixer error")
+                runCatching { ctx.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }) { Text(stringResource(R.string.last_error_share)) }
+            OutlinedButton(onClick = { CrashLog.clear(ctx); text = null }) { Text(stringResource(R.string.last_error_clear)) }
         }
     }
 }

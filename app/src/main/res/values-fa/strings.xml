@@ -447,4 +447,12 @@
     <string name="player_playlist_empty">هیچ‌کدام از آهنگ‌های این پلی‌لیست روی گوشی پیدا نشد.</string>
     <string name="setting_start_player">باز شدن در پلیر</string>
     <string name="setting_start_player_desc">برنامه به‌جای فهرست آهنگ‌ها با صفحهٔ پلیر (پلی‌لیست‌های .m3u) باز شود.</string>
+    <string name="last_error_title">آخرین خطا</string>
+    <string name="last_error_desc">اگه برنامه ناگهانی بسته شد، آخرین خطا اینجا ذخیره می‌شه. بازش کن، کپی کن و بفرست.</string>
+    <string name="last_error_none">خطایی ذخیره نشده.</string>
+    <string name="last_error_copy">کپی</string>
+    <string name="last_error_share">اشتراک‌گذاری</string>
+    <string name="last_error_clear">پاک کردن</string>
+    <string name="last_error_copied">کپی شد</string>
+    <string name="player_back">بازگشت</string>
 </resources>

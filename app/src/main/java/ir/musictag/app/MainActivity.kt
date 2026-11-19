@@ -48,12 +48,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        applyNightMode(Settings(this).theme)
+        // The theme is applied once in MusicTagApp.onCreate (before any Activity exists); no night-mode call here.
         super.onCreate(savedInstanceState)
         hasPermission = checkPermission()
         if (hasPermission && vm.songs.value.isEmpty()) vm.reload()
-        Notifications.refreshIdle(this)
-        handleIntent(intent)
+        runCatching { Notifications.refreshIdle(this) }.onFailure { CrashLog.note(this, "refreshIdle", it) }
+        runCatching { handleIntent(intent) }.onFailure { CrashLog.note(this, "handleIntent", it) }
         setContent {
             val sender = vm.permissionRequest.value
             LaunchedEffect(sender) {
