@@ -462,4 +462,5 @@
     <string name="player_playlist_empty">None of this playlist\'s songs were found on the phone.</string>
     <string name="setting_start_player">Open in Player</string>
     <string name="setting_start_player_desc">Start the app on the Player screen (your .m3u playlists) instead of the song list.</string>
+    <string name="lyrics_back_to_current">Back to current line</string>
 </resources>

@@ -32,8 +32,8 @@ object NowPlayingLayout {
     const val OFFSET_MIN_MS = -120_000
     const val OFFSET_MAX_MS = 120_000
     const val OFFSET_STEP_MS = 100
-    /** One tap of +/−. Holding the button repeats and then jumps faster. */
-    const val OFFSET_TAP_MS = 1_000
+    /** One tap of +/−, and each repeat while the button is held. */
+    const val OFFSET_TAP_MS = 500
 
     fun clampOffsetMs(ms: Int): Int {
         val stepped = (ms.toFloat() / OFFSET_STEP_MS).roundToInt() * OFFSET_STEP_MS
@@ -136,13 +136,49 @@ object NowPlayingLayout {
         viewportPx > 0 && kotlin.math.abs(distancePx) > viewportPx
 
     /**
-     * How far a finger-drag may move the lyrics from the followed line.
-     * Stops the text sliding out of the panel and under the player card.
+     * Translation range for synced lyrics: the first and last lines can sit at
+     * the vertical centre (half-viewport padding), but neither can leave the
+     * viewport, so the text never scrolls fully off screen.
+     *
+     * The larger value pins the first line to the centre; the smaller value
+     * pins the last line to the centre.
      */
-    fun clampUserLyricDrag(offsetPx: Float, viewportPx: Int): Float {
-        if (viewportPx <= 0) return 0f
-        val limit = viewportPx * 0.32f
-        return offsetPx.coerceIn(-limit, limit)
+    fun syncedScrollRange(viewportPx: Int, firstH: Int, lastH: Int, contentH: Int): IntRange {
+        if (viewportPx <= 0 || contentH <= 0) return 0..0
+        val max = originToCenterItem(viewportPx, 0, firstH.coerceAtLeast(0))
+        val min = originToCenterItem(
+            viewportPx,
+            (contentH - lastH).coerceAtLeast(0),
+            lastH.coerceAtLeast(0),
+        )
+        return if (min <= max) min..max else max..max
+    }
+
+    fun clampSyncedScroll(
+        ty: Float,
+        viewportPx: Int,
+        firstH: Int,
+        lastH: Int,
+        contentH: Int,
+    ): Float {
+        val r = syncedScrollRange(viewportPx, firstH, lastH, contentH)
+        return ty.coerceIn(r.first.toFloat(), r.last.toFloat())
+    }
+
+    /**
+     * User-drag offset relative to the followed [originPx], clamped so the
+     * first and last lines stay on screen.
+     */
+    fun clampUserLyricDrag(
+        userOffsetPx: Float,
+        originPx: Float,
+        viewportPx: Int,
+        firstH: Int,
+        lastH: Int,
+        contentH: Int,
+    ): Float {
+        val total = clampSyncedScroll(originPx + userOffsetPx, viewportPx, firstH, lastH, contentH)
+        return total - originPx
     }
 
 }

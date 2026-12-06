@@ -60,6 +60,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -344,12 +345,7 @@ private fun OffsetHoldButton(
                         val job = launch {
                             var n = 0
                             while (isActive) {
-                                val step = when {
-                                    n < 6 -> NowPlayingLayout.OFFSET_TAP_MS
-                                    n < 18 -> 2_000
-                                    else -> 5_000
-                                }
-                                onStep(sign * step)
+                                onStep(sign * NowPlayingLayout.OFFSET_TAP_MS)
                                 delay(if (n < 3) 140L else 45L)
                                 n++
                             }
@@ -568,8 +564,9 @@ fun NowPlayingContent(
 
 /**
  * Places the active block so its center equals the viewport center in the same measure/layout
- * pass. A user drag adds an offset and pauses auto-follow for 3 seconds; when follow resumes
- * the offset animates back to 0.
+ * pass. A user drag or fling adds an offset and pauses auto-follow for 3 seconds, with the
+ * range limited so the first and last lines can be centred but never leave the screen.
+ * Follow resumes after the pause, when a line is tapped, or via "back to current line".
  *
  * Unsynced (plain) lyrics are a free, top-aligned list: no auto-follow, no centering, no
  * highlight. Scroll is only reset when the track (lyrics content) changes.
@@ -593,6 +590,7 @@ private fun LyricsViewport(
     val userOffset = remember { mutableFloatStateOf(0f) }
     var followPausedUntil by remember { mutableStateOf(0L) }
     val originHolder = remember { LyricsScrollHolder() }
+    val scrollScope = rememberCoroutineScope()
     var originReady by remember { mutableStateOf(false) }
     var lastFontSp by remember { mutableStateOf(originalFontSp) }
     val density = LocalDensity.current
@@ -676,17 +674,29 @@ private fun LyricsViewport(
             userOffset.floatValue = next
             consumed
         } else {
+            if (originAnim.isRunning) {
+                scrollScope.launch { originAnim.stop() }
+            }
             followPausedUntil = SystemClock.elapsedRealtime() + NowPlayingLayout.USER_SCROLL_PAUSE_MS
             val next = NowPlayingLayout.clampUserLyricDrag(
-                userOffset.floatValue + delta, originHolder.viewport,
+                userOffset.floatValue + delta,
+                originAnim.value,
+                originHolder.viewport,
+                originHolder.firstH,
+                originHolder.lastH,
+                originHolder.contentHeight,
             )
             val consumed = next - userOffset.floatValue
             userOffset.floatValue = next
             consumed
         }
     }
+    val followPaused = !unsynced &&
+        !NowPlayingLayout.shouldAutoFollow(followPausedUntil, SystemClock.elapsedRealtime())
+
+    Box(modifier.fillMaxSize()) {
     Layout(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .scrollable(scrollState, Orientation.Vertical),
         content = {
@@ -721,6 +731,8 @@ private fun LyricsViewport(
         originHolder.contentHeight = contentH
         originHolder.viewport = viewport
         originHolder.bottomPad = bottomPad
+        originHolder.firstH = placeables.firstOrNull()?.height ?: 0
+        originHolder.lastH = placeables.lastOrNull()?.height ?: 0
         if (unsynced) {
             originHolder.target = 0
             val ty = NowPlayingLayout.clampUnsyncedScroll(
@@ -746,8 +758,12 @@ private fun LyricsViewport(
             layout(constraints.maxWidth, viewport) {
                 // Animatable / user-offset are read here (placement / layer), not in
                 // composition or measure, so frames stay on the GPU at 60/120 fps.
-                val raw = (if (!animateScroll || !originReady) target.toFloat() else originAnim.value) +
-                    NowPlayingLayout.clampUserLyricDrag(userOffset.floatValue, viewport)
+                val origin = if (!animateScroll || !originReady) target.toFloat() else originAnim.value
+                val firstH = placeables.firstOrNull()?.height ?: 0
+                val lastH = placeables.lastOrNull()?.height ?: 0
+                val raw = NowPlayingLayout.clampSyncedScroll(
+                    origin + userOffset.floatValue, viewport, firstH, lastH, contentH,
+                )
                 var y = 0
                 placeables.forEach { p ->
                     p.placeWithLayer(0, y) {
@@ -757,6 +773,41 @@ private fun LyricsViewport(
                 }
             }
         }
+    }
+    if (followPaused) {
+        Surface(
+            onClick = {
+                scrollScope.launch {
+                    val user = userOffset.floatValue
+                    if (user != 0f) {
+                        originAnim.snapTo(originAnim.value + user)
+                        userOffset.floatValue = 0f
+                    }
+                    followPausedUntil = 0L
+                    val target = originHolder.target.toFloat()
+                    val distance = (originAnim.value - target).toInt()
+                    if (NowPlayingLayout.shouldSnapScroll(distance, originHolder.viewport)) {
+                        originAnim.snapTo(target)
+                    } else {
+                        originAnim.animateTo(target, LyricScrollSpec)
+                    }
+                }
+            },
+            shape = RoundedCornerShape(20.dp),
+            color = Color.Black.copy(alpha = 0.45f),
+            contentColor = LyricWhite,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp),
+        ) {
+            Text(
+                stringResource(R.string.lyrics_back_to_current),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
     }
 }
 
@@ -770,6 +821,8 @@ private class LyricsScrollHolder {
     var contentHeight: Int = 0
     var prevContentHeight: Int = 0
     var bottomPad: Int = 0
+    var firstH: Int = 0
+    var lastH: Int = 0
 }
 
 @Composable

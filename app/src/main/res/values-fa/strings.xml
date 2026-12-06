@@ -461,4 +461,5 @@
     <string name="player_playlist_empty">هیچ‌کدام از آهنگ‌های این پلی‌لیست روی گوشی پیدا نشد.</string>
     <string name="setting_start_player">باز شدن در پلیر</string>
     <string name="setting_start_player_desc">برنامه به‌جای فهرست آهنگ‌ها با صفحهٔ پلیر (پلی‌لیست‌های .m3u) باز شود.</string>
+    <string name="lyrics_back_to_current">بازگشت به خط فعلی</string>
 </resources>

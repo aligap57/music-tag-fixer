@@ -135,8 +135,8 @@ class NowPlayingLayoutTest {
         assertEquals(-100, NowPlayingLayout.clampOffsetMs(-150))
         assertEquals(-120_000, NowPlayingLayout.clampOffsetMs(-200_000))
         assertEquals(120_000, NowPlayingLayout.clampOffsetMs(200_000))
-        assertEquals(1_000, NowPlayingLayout.nudgeOffset(0, NowPlayingLayout.OFFSET_TAP_MS))
-        assertEquals(-1_000, NowPlayingLayout.nudgeOffset(0, -NowPlayingLayout.OFFSET_TAP_MS))
+        assertEquals(500, NowPlayingLayout.nudgeOffset(0, NowPlayingLayout.OFFSET_TAP_MS))
+        assertEquals(-500, NowPlayingLayout.nudgeOffset(0, -NowPlayingLayout.OFFSET_TAP_MS))
         assertEquals(-120_000, NowPlayingLayout.nudgeOffset(-120_000, -NowPlayingLayout.OFFSET_TAP_MS))
         assertEquals(120_000, NowPlayingLayout.nudgeOffset(120_000, NowPlayingLayout.OFFSET_TAP_MS))
         assertFalse(NowPlayingLayout.canNudgeOffsetDown(-120_000))
@@ -146,8 +146,39 @@ class NowPlayingLayoutTest {
         assertEquals("-0.5s", NowPlayingLayout.formatOffset(-500))
         assertEquals("+120.0s", NowPlayingLayout.formatOffset(120_000))
         assertEquals("-0.1s", NowPlayingLayout.formatOffset(-100))
-        assertEquals(256f, NowPlayingLayout.clampUserLyricDrag(900f, 800), 0.1f)
-        assertEquals(-256f, NowPlayingLayout.clampUserLyricDrag(-9000f, 800), 0.1f)
+    }
+
+    @Test
+    fun syncedScroll_reachesFirstAndLastLineWithoutLeavingTheScreen() {
+        val viewport = 1000
+        val firstH = 100
+        val lastH = 120
+        val contentH = 5000
+        val range = NowPlayingLayout.syncedScrollRange(viewport, firstH, lastH, contentH)
+        val max = range.last
+        val min = range.first
+        // First line is centred at the top of the range; last line at the bottom.
+        assertEquals(viewport / 2, max + firstH / 2)
+        assertEquals(viewport / 2, min + (contentH - lastH) + lastH / 2)
+        // Extremes never go past those pins, so the text cannot leave the screen.
+        assertEquals(max.toFloat(), NowPlayingLayout.clampSyncedScroll(10_000f, viewport, firstH, lastH, contentH))
+        assertEquals(min.toFloat(), NowPlayingLayout.clampSyncedScroll(-100_000f, viewport, firstH, lastH, contentH))
+        // From a mid-song followed line, a long drag reaches both ends.
+        val origin = NowPlayingLayout.originToCenterItem(viewport, 2000, 100).toFloat()
+        val up = NowPlayingLayout.clampUserLyricDrag(100_000f, origin, viewport, firstH, lastH, contentH)
+        val down = NowPlayingLayout.clampUserLyricDrag(-100_000f, origin, viewport, firstH, lastH, contentH)
+        assertEquals(max - origin, up, 0.1f)
+        assertEquals(min - origin, down, 0.1f)
+        assertTrue(up > 0f)
+        assertTrue(down < 0f)
+        // A single short line stays centred and cannot be dragged off.
+        val one = NowPlayingLayout.syncedScrollRange(viewport, 200, 200, 200)
+        assertEquals(400, one.first)
+        assertEquals(400, one.last)
+        assertEquals(0f, NowPlayingLayout.clampUserLyricDrag(800f, 400f, viewport, 200, 200, 200))
+        // Empty / unknown size: stay at 0.
+        assertEquals(0..0, NowPlayingLayout.syncedScrollRange(0, 100, 100, 100))
+        assertEquals(0..0, NowPlayingLayout.syncedScrollRange(viewport, 100, 100, 0))
     }
 }
 
