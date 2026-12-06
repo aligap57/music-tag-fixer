@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
@@ -47,6 +48,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -95,11 +98,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import ir.musictag.core.LyricLineGroup
 import ir.musictag.core.LyricsTranslate
 import ir.musictag.core.NowPlayingLayout
 import ir.musictag.core.PlaybackLyrics
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private val LyricWhite = Color.White
@@ -303,9 +309,11 @@ fun NowPlayingScreen() {
         onLyricsFontSmaller = { vm.shrinkLyricsFont() },
         onLyricsFontLarger = { vm.growLyricsFont() },
         lyricsOffsetMs = lyricsOffsetMs,
-        onLyricsOffsetDown = { vm.nudgeLyricsOffsetDown() },
-        onLyricsOffsetUp = { vm.nudgeLyricsOffsetUp() },
+        onLyricsOffsetDown = { vm.addLyricsOffset(it) },
+        onLyricsOffsetUp = { vm.addLyricsOffset(it) },
         onLyricsOffsetReset = { vm.resetLyricsOffset() },
+        onLyricsOffsetSave = { vm.saveLyricsOffset(song) },
+        lyricsOffsetSaving = vm.lyricsBusy.value,
         onClose = { Playback.closeNowPlaying() },
         onToggle = { Playback.togglePlay(ctx) },
         onPrevious = { Playback.previous() },
@@ -316,11 +324,60 @@ fun NowPlayingScreen() {
 }
 
 @Composable
+private fun OffsetHoldButton(
+    label: String,
+    enabled: Boolean,
+    sign: Int,
+    description: String,
+    onStep: (Int) -> Unit,
+) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clearAndSetSemantics { contentDescription = description }
+            .pointerInput(sign) {
+                detectTapGestures(onPress = {
+                    // Stay inside this gesture. A composition-scoped job kept running after the
+                    // finger lifted or the limit disabled the button, so the offset stuck at ±60
+                    // and the next song inherited it.
+                    coroutineScope {
+                        val job = launch {
+                            var n = 0
+                            while (isActive) {
+                                val step = when {
+                                    n < 6 -> NowPlayingLayout.OFFSET_TAP_MS
+                                    n < 18 -> 2_000
+                                    else -> 5_000
+                                }
+                                onStep(sign * step)
+                                delay(if (n < 3) 140L else 45L)
+                                n++
+                            }
+                        }
+                        tryAwaitRelease()
+                        job.cancel()
+                    }
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = LyricWhite.copy(alpha = if (enabled) 0.95f else 0.35f),
+            fontSize = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
 private fun LyricsOffsetRow(
     offsetMs: Int,
-    onDown: () -> Unit,
-    onUp: () -> Unit,
+    onDown: (Int) -> Unit,
+    onUp: (Int) -> Unit,
     onReset: () -> Unit,
+    onSave: () -> Unit,
+    saving: Boolean,
 ) {
     val canDown = NowPlayingLayout.canNudgeOffsetDown(offsetMs)
     val canUp = NowPlayingLayout.canNudgeOffsetUp(offsetMs)
@@ -339,18 +396,7 @@ private fun LyricsOffsetRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        IconButton(
-            onClick = onDown,
-            enabled = canDown,
-            modifier = Modifier.size(48.dp).clearAndSetSemantics { contentDescription = laterLabel },
-        ) {
-            Text(
-                "−",
-                color = LyricWhite.copy(alpha = if (canDown) 0.95f else 0.35f),
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
+        OffsetHoldButton("−", canDown, -1, laterLabel, onDown)
         Text(
             NowPlayingLayout.formatOffset(offsetMs),
             color = LyricWhite.copy(alpha = if (offsetMs != 0) 1f else 0.85f),
@@ -361,17 +407,15 @@ private fun LyricsOffsetRow(
                 .clickable(onClick = onReset)
                 .padding(horizontal = 4.dp, vertical = 12.dp),
         )
-        IconButton(
-            onClick = onUp,
-            enabled = canUp,
-            modifier = Modifier.size(48.dp).clearAndSetSemantics { contentDescription = earlierLabel },
+        OffsetHoldButton("+", canUp, 1, earlierLabel, onUp)
+    }
+    if (offsetMs != 0) {
+        TextButton(
+            onClick = onSave,
+            enabled = !saving,
+            modifier = Modifier.padding(start = 8.dp),
         ) {
-            Text(
-                "+",
-                color = LyricWhite.copy(alpha = if (canUp) 0.95f else 0.35f),
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Text(stringResource(R.string.lyrics_offset_save), color = LyricWhite, fontSize = 13.sp)
         }
     }
 }
@@ -410,9 +454,11 @@ fun NowPlayingContent(
     onLyricsFontSmaller: () -> Unit = {},
     onLyricsFontLarger: () -> Unit = {},
     lyricsOffsetMs: Int = 0,
-    onLyricsOffsetDown: () -> Unit = {},
-    onLyricsOffsetUp: () -> Unit = {},
+    onLyricsOffsetDown: (Int) -> Unit = { _ -> },
+    onLyricsOffsetUp: (Int) -> Unit = { _ -> },
     onLyricsOffsetReset: () -> Unit = {},
+    onLyricsOffsetSave: () -> Unit = {},
+    lyricsOffsetSaving: Boolean = false,
 ) {
     Box(modifier.fillMaxSize().background(Color.Black)) {
         NowPlayingBackdrop(cover, preBlurred)
@@ -472,6 +518,8 @@ fun NowPlayingContent(
                     onDown = onLyricsOffsetDown,
                     onUp = onLyricsOffsetUp,
                     onReset = onLyricsOffsetReset,
+                    onSave = onLyricsOffsetSave,
+                    saving = lyricsOffsetSaving,
                 )
             }
             Box(
@@ -629,8 +677,12 @@ private fun LyricsViewport(
             consumed
         } else {
             followPausedUntil = SystemClock.elapsedRealtime() + NowPlayingLayout.USER_SCROLL_PAUSE_MS
-            userOffset.floatValue += delta
-            delta
+            val next = NowPlayingLayout.clampUserLyricDrag(
+                userOffset.floatValue + delta, originHolder.viewport,
+            )
+            val consumed = next - userOffset.floatValue
+            userOffset.floatValue = next
+            consumed
         }
     }
     Layout(
@@ -694,12 +746,12 @@ private fun LyricsViewport(
             layout(constraints.maxWidth, viewport) {
                 // Animatable / user-offset are read here (placement / layer), not in
                 // composition or measure, so frames stay on the GPU at 60/120 fps.
-                val ty = (if (!animateScroll || !originReady) target.toFloat() else originAnim.value) +
-                    userOffset.floatValue
+                val raw = (if (!animateScroll || !originReady) target.toFloat() else originAnim.value) +
+                    NowPlayingLayout.clampUserLyricDrag(userOffset.floatValue, viewport)
                 var y = 0
                 placeables.forEach { p ->
                     p.placeWithLayer(0, y) {
-                        translationY = ty
+                        translationY = raw
                     }
                     y += p.height
                 }

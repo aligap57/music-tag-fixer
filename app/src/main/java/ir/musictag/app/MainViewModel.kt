@@ -138,6 +138,10 @@ class Settings(context: Context) {
     var translateLayout: ir.musictag.core.TranslationLayout
         get() = ir.musictag.core.TranslationLayout.fromPref(prefs.getString("lyrics_translate_layout", null))
         set(v) { prefs.edit().putString("lyrics_translate_layout", v.pref).apply() }
+    /** After a fix, translate songs that received lyrics. Off until the user turns it on. */
+    var autoTranslateLyrics: Boolean
+        get() = prefs.getBoolean("auto_translate_lyrics", false)
+        set(v) { prefs.edit().putBoolean("auto_translate_lyrics", v).apply() }
     /**
      * Max real Shazam requests per song (1–7). null = Auto: current behavior (up to about 7 samples).
      */
@@ -159,10 +163,12 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     val writeSylt = mutableStateOf(settings.writeSylt)
     val lrcInField = mutableStateOf(settings.lrcInLyricsField)
     val translateLayout = mutableStateOf(settings.translateLayout)
+    val autoTranslateLyrics = mutableStateOf(settings.autoTranslateLyrics)
     val alwaysNotify = mutableStateOf(settings.alwaysNotify)
     val highRefresh = mutableStateOf(settings.highRefresh)
     val lyricsFontSp = mutableStateOf(settings.lyricsFontSp)
-    val lyricsOffsetMs = mutableStateOf(settings.lyricsOffsetMs)
+    /** Playback-only lyrics nudge. Not saved: a new song starts at zero. */
+    val lyricsOffsetMs = mutableStateOf(0)
     val showSounds = mutableStateOf(settings.showSounds)
     val fullScanLong = mutableStateOf(settings.fullScanLong)
     fun setFullScanLong(v: Boolean) { fullScanLong.value = v; settings.fullScanLong = v }
@@ -184,12 +190,42 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     fun shrinkLyricsFont() = setLyricsFontSp(ir.musictag.core.NowPlayingLayout.shrinkFont(lyricsFontSp.value))
     fun growLyricsFont() = setLyricsFontSp(ir.musictag.core.NowPlayingLayout.growFont(lyricsFontSp.value))
     fun setLyricsOffsetMs(v: Int) {
-        val next = ir.musictag.core.NowPlayingLayout.clampOffsetMs(v)
-        lyricsOffsetMs.value = next
-        settings.lyricsOffsetMs = next
+        lyricsOffsetMs.value = ir.musictag.core.NowPlayingLayout.clampOffsetMs(v)
     }
-    fun nudgeLyricsOffsetDown() = setLyricsOffsetMs(ir.musictag.core.NowPlayingLayout.nudgeOffsetDown(lyricsOffsetMs.value))
-    fun nudgeLyricsOffsetUp() = setLyricsOffsetMs(ir.musictag.core.NowPlayingLayout.nudgeOffsetUp(lyricsOffsetMs.value))
+    fun nudgeLyricsOffsetDown() = addLyricsOffset(-ir.musictag.core.NowPlayingLayout.OFFSET_TAP_MS)
+    fun nudgeLyricsOffsetUp() = addLyricsOffset(ir.musictag.core.NowPlayingLayout.OFFSET_TAP_MS)
+    fun addLyricsOffset(deltaMs: Int) = setLyricsOffsetMs(lyricsOffsetMs.value + deltaMs)
+    /**
+     * Writes the current timing nudge into the file (every timestamp moves by the opposite of the
+     * nudge) and then clears the nudge. A new song also clears it without writing.
+     */
+    fun saveLyricsOffset(song: Song) {
+        val offset = lyricsOffsetMs.value
+        if (offset == 0 || lyricsBusy.value) return
+        if (backgroundJobRunning()) { message.value = UiMessage(R.string.msg_lyrics_convert_busy); return }
+        lyricsBusy.value = true
+        viewModelScope.launch {
+            try {
+                if (!ensureWriteConsent(listOf(song))) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+                val shifted = withContext(Dispatchers.IO) {
+                    val text = loadLyricsForEditor(song)
+                    if (!ir.musictag.core.Lyrics.isLrc(text)) null
+                    else ir.musictag.core.Lyrics.shiftTimestamps(text, -offset)
+                }
+                if (shifted == null) { message.value = UiMessage(R.string.msg_lyrics_offset_plain); return@launch }
+                withContext(Dispatchers.IO) { writeLyricsFile(song, shifted, lrcInFieldFor(song, shifted)) }
+                lyricsOffsetMs.value = 0
+                afterLyricsWrite(song, R.string.msg_lyrics_offset_saved)
+                Playback.afterWrite(getApplication(), song)
+            } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
+                android.util.Log.w("MusicTagFixer", "lyrics offset ${song.displayName}: $e")
+                message.value = UiMessage(R.string.msg_lyrics_failed)
+            } finally {
+                lyricsBusy.value = false
+            }
+        }
+    }
+
     fun resetLyricsOffset() = setLyricsOffsetMs(0)
     /** Set by the idle notification's "Fix all" action; run once the song list is loaded. */
     private var fixMissingRequested = false
@@ -228,34 +264,42 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     private var permissionResult: CompletableDeferred<Boolean>? = null
     private var preparing = false
 
-    /**
-     * Must be declared BEFORE the init block below: that block starts an IO coroutine which writes to it. When it was
-     * declared further down, the coroutine could win the race against the constructor and hit a null field (NPE on a
-     * worker thread = the app closing right after it opened; seen on the first, slow, cold start).
-     */
-    val storage = mutableStateOf(StorageState())
-
     init {
-        // A song left half-written by a crash is put back; stale work files are removed.
+        // Recover and measure storage off the main thread, then publish on the main thread.
+        // Writing Compose state from this job before the main snapshot is ready closed the app on first launch.
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
             val rec = runCatching { WriteJournal.recover(ctx) }.getOrNull()
-            if (rec != null && rec.restored > 0) message.value = UiMessage(R.string.msg_journal_restored)
-            // Stale temporary copies and "Repair all" originals older than 7 days are removed on every start.
             runCatching { StorageCleanup.run(ctx) }
-            runCatching { refreshStorageNow() }
+            val next = runCatching { storageSnapshot(ctx) }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (rec != null && rec.restored > 0) message.value = UiMessage(R.string.msg_journal_restored)
+                if (next != null) storage.value = next
+            }
         }
-        ReviewStore.load(getApplication())
-        MixMarks.load(getApplication())
-        RejectedMarks.load(getApplication())
-        CheckItMarks.load(getApplication())
+        runCatching { ReviewStore.load(getApplication()) }
+        runCatching { MixMarks.load(getApplication()) }
+        runCatching { RejectedMarks.load(getApplication()) }
+        runCatching { CheckItMarks.load(getApplication()) }
         ir.musictag.core.ShazamSampler.maxSamplesPerSong = settings.shazamMaxSamples
+        viewModelScope.launch {
+            var trackId: Long? = null
+            snapshotFlow { Playback.current.value?.id }.collect { id ->
+                if (trackId != id) {
+                    trackId = id
+                    lyricsOffsetMs.value = 0
+                }
+            }
+        }
         // Refresh the list when a batch (possibly started before the app was reopened) finishes.
         viewModelScope.launch {
             var wasRunning = BatchManager.running.value
             snapshotFlow { BatchManager.running.value }.collect { r ->
                 // Selection is not cleared here any more: the user may have selected songs during the batch.
-                if (wasRunning && !r) reload()
+                if (wasRunning && !r) {
+                    maybeAutoTranslate()
+                    reload()
+                }
                 wasRunning = r
             }
         }
@@ -265,6 +309,18 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     fun setWriteLyrics(v: Boolean) { writeLyrics.value = v; settings.writeLyrics = v }
     fun setLrcInField(v: Boolean) { lrcInField.value = v; settings.lrcInLyricsField = v }
     fun setTranslateLayout(v: ir.musictag.core.TranslationLayout) { translateLayout.value = v; settings.translateLayout = v }
+    fun setAutoTranslateLyrics(v: Boolean) { autoTranslateLyrics.value = v; settings.autoTranslateLyrics = v }
+
+    /** Songs just fixed that actually have lyrics, when the setting is on. */
+    private fun maybeAutoTranslate() {
+        if (!autoTranslateLyrics.value) return
+        val targets = songs.value.filter { song ->
+            val done = BatchManager.status[song.id] as? SongStatus.Done ?: return@filter false
+            done.tracklist == null &&
+                (!done.info.plainLyrics.isNullOrBlank() || !done.info.syncedLyrics.isNullOrBlank())
+        }
+        if (targets.isNotEmpty()) translateLyricsBulk(targets, LyricsTranslateManager.Mode.TRANSLATE)
+    }
     fun setTheme(v: ThemeMode) { theme.value = v; settings.theme = v; applyNightMode(v) }
 
     fun reload() {
@@ -275,7 +331,6 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
             }
             songs.value = list
             loading.value = false
-            try {
             if (list.isNotEmpty()) browse.retainSelection(list.mapTo(HashSet()) { it.id })
             // Already-fixed markers: cache first, then read the files' tags in the background.
             withContext(Dispatchers.IO) { runCatching { FixedMarks.refresh(getApplication(), list) } }
@@ -295,12 +350,6 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                 }
             }
             if (fixMissingRequested) { if (list.isEmpty()) fixMissingRequested = false else maybeFixMissing() }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The list is already shown; a failure in the marks/bookkeeping afterwards must not close the app.
-                CrashLog.note(getApplication(), "reload bookkeeping", e)
-            }
         }
     }
 
@@ -383,14 +432,19 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                             val freeBytes: Long = 0, val totalBytes: Long = 0) {
         val low get() = RepairManager.isLowStorage(freeBytes, totalBytes)
     }
+    val storage = mutableStateOf(StorageState())
     val repairKeepBackups = mutableStateOf(true)
     fun setRepairKeepBackups(v: Boolean) { repairKeepBackups.value = v; RepairManager.keepBackups = v }
 
-    private fun refreshStorageNow() {
-        val ctx = getApplication<Application>()
+    private fun storageSnapshot(ctx: Context): StorageState {
         val b = RepairManager.backupInfo(ctx)
         val (free, total) = RepairManager.freeSpace(ctx)
-        storage.value = StorageState(b.first, b.second, StorageCleanup.keptBytes(ctx), free, total)
+        return StorageState(b.first, b.second, StorageCleanup.keptBytes(ctx), free, total)
+    }
+
+    private fun refreshStorageNow() {
+        val next = storageSnapshot(getApplication())
+        viewModelScope.launch(Dispatchers.Main.immediate) { storage.value = next }
     }
     fun refreshStorage() { viewModelScope.launch(Dispatchers.IO) { runCatching { refreshStorageNow() } } }
 
@@ -539,6 +593,12 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     fun pause() { BatchManager.pause() }
     fun resume() { BatchManager.resume() }
     fun removeFromQueue(id: Long) { BatchManager.removeFromQueue(id); Notifications.repostProgress(getApplication()) }
+    fun dismissReports() {
+        message.value = null
+        LyricsTranslateManager.lastSummary.value = null
+        LyricsConvertManager.lastSummary.value = null
+        BatchManager.lastSummary.value = null
+    }
     fun clearQueue() { BatchManager.clearWaiting(); Notifications.repostProgress(getApplication()) }
     val runSongs get() = BatchManager.runSongs
     val runIndex get() = BatchManager.runIndex

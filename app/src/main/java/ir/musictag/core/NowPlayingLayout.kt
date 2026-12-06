@@ -29,9 +29,11 @@ object NowPlayingLayout {
     fun growFont(originalSp: Int): Int = clampOriginalSp(originalSp + FONT_STEP_SP)
 
     /** Global lyrics sync offset: positive means lyrics appear earlier than the player clock. */
-    const val OFFSET_MIN_MS = -2_000
-    const val OFFSET_MAX_MS = 2_000
+    const val OFFSET_MIN_MS = -120_000
+    const val OFFSET_MAX_MS = 120_000
     const val OFFSET_STEP_MS = 100
+    /** One tap of +/−. Holding the button repeats and then jumps faster. */
+    const val OFFSET_TAP_MS = 1_000
 
     fun clampOffsetMs(ms: Int): Int {
         val stepped = (ms.toFloat() / OFFSET_STEP_MS).roundToInt() * OFFSET_STEP_MS
@@ -39,8 +41,7 @@ object NowPlayingLayout {
     }
     fun canNudgeOffsetDown(ms: Int): Boolean = clampOffsetMs(ms) > OFFSET_MIN_MS
     fun canNudgeOffsetUp(ms: Int): Boolean = clampOffsetMs(ms) < OFFSET_MAX_MS
-    fun nudgeOffsetDown(ms: Int): Int = clampOffsetMs(ms - OFFSET_STEP_MS)
-    fun nudgeOffsetUp(ms: Int): Int = clampOffsetMs(ms + OFFSET_STEP_MS)
+    fun nudgeOffset(ms: Int, deltaMs: Int): Int = clampOffsetMs(ms + deltaMs)
 
     /** "+0.5s", "-0.1s", "0s". */
     fun formatOffset(ms: Int): String {
@@ -133,5 +134,15 @@ object NowPlayingLayout {
      */
     fun shouldSnapScroll(distancePx: Int, viewportPx: Int): Boolean =
         viewportPx > 0 && kotlin.math.abs(distancePx) > viewportPx
+
+    /**
+     * How far a finger-drag may move the lyrics from the followed line.
+     * Stops the text sliding out of the panel and under the player card.
+     */
+    fun clampUserLyricDrag(offsetPx: Float, viewportPx: Int): Float {
+        if (viewportPx <= 0) return 0f
+        val limit = viewportPx * 0.32f
+        return offsetPx.coerceIn(-limit, limit)
+    }
 
 }

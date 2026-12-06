@@ -78,15 +78,15 @@ fun PlayerHome(vm: MainViewModel) {
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) vm.setPlaylistFolder(uri) }
     val overlayOpen = browse.detailId.value != null || browse.tagsId.value != null || browse.lyricsId.value != null ||
         vm.lrcPreview.value != null || vm.translationPreview.value != null
-    // System back: an open playlist -> the list of playlists -> the main song list (never a dead end, never exit from here).
-    BackHandler(enabled = !Playback.nowPlayingOpen.value && !overlayOpen && !browse.settingsOpen.value) {
-        if (open != null) browse.openPlayerPlaylist(null) else browse.setPlayerMode(false)
+    val leavePlayer = { browse.setPlayerMode(false) }
+    BackHandler(enabled = !Playback.nowPlayingOpen.value && !overlayOpen) {
+        if (open != null) browse.openPlayerPlaylist(null) else leavePlayer()
     }
 
     Box(Modifier.fillMaxSize()) {
         PlayerFrame(
             title = open?.name ?: stringResource(R.string.player_title),
-            onBack = { if (open != null) browse.openPlayerPlaylist(null) else browse.setPlayerMode(false) },
+            onBack = if (open != null) ({ browse.openPlayerPlaylist(null) }) else leavePlayer,
             onRefresh = { vm.reload(); vm.loadPlayerLists(force = true) },
             onTags = { browse.setPlayerMode(false) },
             onSettings = { browse.setSettingsOpen(true) },
@@ -123,7 +123,7 @@ private fun folderLabel(uri: String): String {
 @Composable
 fun PlayerFrame(
     title: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onRefresh: () -> Unit,
     onTags: () -> Unit,
     onSettings: () -> Unit,
@@ -135,7 +135,7 @@ fun PlayerFrame(
             TopAppBar(
                 title = { Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.player_back)) }
+                    if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.playlist_back)) }
                 },
                 actions = {
                     IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh)) }

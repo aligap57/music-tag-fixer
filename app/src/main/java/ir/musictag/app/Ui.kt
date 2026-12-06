@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package ir.musictag.app
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
@@ -136,6 +138,10 @@ fun PermissionScreen(onRequest: () -> Unit) {
 fun MainScreen(vm: MainViewModel) {
     // All of this lives in the ViewModel + SavedStateHandle (BrowseState): plain remember{} was lost on rotation.
     val browse = vm.browse
+    BackHandler(enabled = browse.filter.value == BrowseState.FILTER_PLAYLISTS || browse.playlistKey.value != null) {
+        if (browse.playlistKey.value != null) browse.openPlaylist(null)
+        else browse.setFilter(BrowseState.FILTER_ALL)
+    }
     val ctx = LocalContext.current
     val query = browse.query.value
     val filter = browse.filter.value
@@ -170,7 +176,6 @@ fun MainScreen(vm: MainViewModel) {
     val waitingCount = waitingSongs.size
     val inCheckIt = filter == BrowseState.FILTER_CHECK_IT
     val fixAllTargets = browse.bulkTargets(visible, { it.id }, { it in fixedIds }, forSelectAll = false, isRejected = { it in rejectedIds }, isCheckIt = { it in checkItIds })
-    var confirmRefix by remember { mutableStateOf<Long?>(null) }
     val selectedSongs = songs.filter { browse.isSelected(it.id) }
     val listState = rememberLazyListState(browse.scrollIndex, browse.scrollOffset)
     LaunchedEffect(listState) {
@@ -269,7 +274,11 @@ fun MainScreen(vm: MainViewModel) {
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(onClick = { vm.stopLyricsConvert() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cancel)) }
                     } else {
-                        vm.message.value?.let { m -> Text(stringResource(m.res, *m.args.toTypedArray()), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp)) }
+                        val hasReport = vm.message.value != null || LyricsTranslateManager.lastSummary.value != null ||
+                            LyricsConvertManager.lastSummary.value != null || vm.summary.value != null
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                        vm.message.value?.let { m -> Text(stringResource(m.res, *m.args.toTypedArray()), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 4.dp)) }
                         if (vm.message.value == null) LyricsTranslateManager.lastSummary.value?.let { sm ->
                             val headRes = when {
                                 sm.stopped -> R.string.notif_stopped_title
@@ -294,13 +303,41 @@ fun MainScreen(vm: MainViewModel) {
                                     (if (sm.needsReview > 0) " · " + stringResource(R.string.summary_needs_review, sm.needsReview) else "") +
                                     (if (sm.probablyMix > 0) " · " + stringResource(R.string.summary_probably_mix, sm.probablyMix) else "") +
                                     (if (sm.checkIt > 0) " · " + stringResource(R.string.summary_check_it, sm.checkIt) else ""),
-                                color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
+                                color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 4.dp))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { vm.fix(selectedSongs, anyway = inCheckIt) }, enabled = selectedSongs.isNotEmpty(),
-                                modifier = Modifier.weight(1f)) { Text(stringResource(if (inCheckIt) R.string.fix_anyway_n else R.string.fix_selected, selectedSongs.size)) }
-                            FilledTonalButton(onClick = { vm.fix(fixAllTargets, anyway = inCheckIt) }, enabled = fixAllTargets.isNotEmpty()) {
-                                Text(stringResource(if (openPlaylist != null) R.string.fix_all_playlist else R.string.fix_all, fixAllTargets.size))
+                            }
+                            if (hasReport) IconButton(onClick = { vm.dismissReports() }) {
+                                Icon(Icons.Default.Close, stringResource(R.string.close))
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Button(
+                                onClick = { vm.fix(selectedSongs, anyway = inCheckIt) },
+                                enabled = selectedSongs.isNotEmpty(),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        stringResource(if (inCheckIt) R.string.fix_anyway else R.string.fix_selected_label),
+                                        maxLines = 1,
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Text("(${selectedSongs.size})", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+                                }
+                            }
+                            FilledTonalButton(
+                                onClick = { vm.fix(fixAllTargets, anyway = inCheckIt) },
+                                enabled = fixAllTargets.isNotEmpty(),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.weight(1.3f).heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    stringResource(if (openPlaylist != null) R.string.fix_all_playlist else R.string.fix_all, fixAllTargets.size),
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                )
                             }
                             Box {
                                 IconButton(onClick = { lyricsMenu = true }, enabled = selectedSongs.isNotEmpty()) {
@@ -345,8 +382,8 @@ fun MainScreen(vm: MainViewModel) {
             OutlinedTextField(value = query, onValueChange = { browse.setQuery(it) }, singleLine = true,
                 placeholder = { Text(stringResource(R.string.search_hint)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp))
-            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = filter == BrowseState.FILTER_ALL, onClick = { browse.setFilter(BrowseState.FILTER_ALL) }, label = { Text(stringResource(R.string.filter_all)) })
                 FilterChip(selected = filter == BrowseState.FILTER_MISSING, onClick = { browse.setFilter(BrowseState.FILTER_MISSING) }, label = { Text(stringResource(R.string.filter_missing)) })
                 FilterChip(selected = filter == BrowseState.FILTER_FIXED, onClick = { browse.setFilter(BrowseState.FILTER_FIXED) }, label = { Text(stringResource(R.string.filter_fixed)) })
@@ -386,19 +423,29 @@ fun MainScreen(vm: MainViewModel) {
                 }
                 val selectTargets = browse.bulkTargets(visible, { it.id }, { it in fixedIds }, forSelectAll = true, isRejected = { it in rejectedIds }, isCheckIt = { it in checkItIds })
                 val allSelected = selectTargets.isNotEmpty() && selectTargets.all { browse.isSelected(it.id) }
-                TextButton(enabled = selectTargets.isNotEmpty(), onClick = {
-                    if (allSelected) browse.deselect(selectTargets.map { it.id }) else browse.select(selectTargets.map { it.id })
-                }) { Text(stringResource(if (allSelected) R.string.deselect_all else R.string.select_all)) }
-            }
-            if (!inQueueTab && visible.isNotEmpty() && !lyricsRunning && !running) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.convertLyricsBulk(visible, LyricsConvertManager.Mode.TO_LRC) },
-                        enabled = visible.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.convert_visible_lrc, visible.size), maxLines = 2)
-                    }
-                    OutlinedButton(onClick = { vm.convertLyricsBulk(visible, LyricsConvertManager.Mode.TO_PLAIN) },
-                        enabled = visible.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.convert_visible_plain, visible.size), maxLines = 2)
+                val showLyricActions = !inQueueTab && visible.isNotEmpty() && !lyricsRunning && !running
+                val translateTargets = if (selectedSongs.isNotEmpty()) selectedSongs else visible
+                val chipPad = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(enabled = selectTargets.isNotEmpty(), onClick = {
+                        if (allSelected) browse.deselect(selectTargets.map { it.id }) else browse.select(selectTargets.map { it.id })
+                    }, contentPadding = chipPad) { Text(stringResource(if (allSelected) R.string.deselect_all else R.string.select_all), maxLines = 1) }
+                    if (showLyricActions) {
+                        TextButton(onClick = { vm.convertLyricsBulk(visible, LyricsConvertManager.Mode.TO_LRC) }, contentPadding = chipPad) {
+                            Text(stringResource(R.string.lyric_lrc_short, visible.size), maxLines = 1)
+                        }
+                        TextButton(onClick = { vm.convertLyricsBulk(visible, LyricsConvertManager.Mode.TO_PLAIN) }, contentPadding = chipPad) {
+                            Text(stringResource(R.string.lyric_plain_short, visible.size), maxLines = 1)
+                        }
+                        TextButton(onClick = { vm.translateLyricsBulk(translateTargets, LyricsTranslateManager.Mode.TRANSLATE) }, contentPadding = chipPad) {
+                            Text(stringResource(if (selectedSongs.isNotEmpty()) R.string.lyric_translate_short else R.string.lyric_translate_all_short, translateTargets.size), maxLines = 1)
+                        }
+                        TextButton(onClick = { vm.translateLyricsBulk(visible, LyricsTranslateManager.Mode.REMOVE) }, contentPadding = chipPad) {
+                            Text(stringResource(R.string.lyric_remove_short, visible.size), maxLines = 1)
+                        }
                     }
                 }
             }
@@ -496,7 +543,7 @@ fun MainScreen(vm: MainViewModel) {
                                     },
                                     isCurrent = Playback.current.value?.id == id, isPlaying = Playback.playing.value,
                                     enabled = vm.status[id] !is SongStatus.Working,
-                                    onToggle = { if (!browse.isSelected(id) && id in fixedIds) confirmRefix = id else browse.toggle(id) },
+                                    onToggle = { browse.toggle(id) },
                                     onOpen = { browse.openDetail(id) }, onLongPress = { browse.openTags(id) })
                                 HorizontalDivider(Modifier.padding(start = 72.dp))
                             }
@@ -530,9 +577,7 @@ fun MainScreen(vm: MainViewModel) {
                             },
                             isCurrent = Playback.current.value?.id == song.id, isPlaying = Playback.playing.value,
                             enabled = vm.status[song.id] !is SongStatus.Working,
-                            onToggle = {
-                                if (!browse.isSelected(song.id) && song.id in fixedIds) confirmRefix = song.id else browse.toggle(song.id)
-                            },
+                            onToggle = { browse.toggle(song.id) },
                             onOpen = { browse.openDetail(song.id) }, onLongPress = { browse.openTags(song.id) })
                         HorizontalDivider(Modifier.padding(start = 72.dp))
                     }
@@ -550,13 +595,6 @@ fun MainScreen(vm: MainViewModel) {
             onShow = { vm.closeSuspect(); browse.setFilter(BrowseState.FILTER_REVIEW) }, onClose = { vm.closeSuspect() })
     }
     if (browse.traceOpen.value) TraceResultsDialog(vm, songs.filter { it.id in probableIds }) { browse.setTraceOpen(false) }
-    confirmRefix?.let { id ->
-        AlertDialog(onDismissRequest = { confirmRefix = null },
-            title = { Text(stringResource(R.string.already_fixed)) },
-            text = { Text(stringResource(R.string.confirm_refix)) },
-            confirmButton = { TextButton(onClick = { browse.select(listOf(id)); confirmRefix = null }) { Text(stringResource(R.string.fix_again)) } },
-            dismissButton = { TextButton(onClick = { confirmRefix = null }) { Text(stringResource(R.string.cancel)) } })
-    }
     SongOverlays(vm, playQueue = visible)
     if (showLrcNotFound) {
         AlertDialog(
@@ -1115,6 +1153,14 @@ internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.setting_auto_translate))
+                        Text(stringResource(R.string.setting_auto_translate_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
+                    }
+                    Switch(checked = vm.autoTranslateLyrics.value, onCheckedChange = { vm.setAutoTranslateLyrics(it) })
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.setting_high_refresh))
                         Text(stringResource(R.string.setting_high_refresh_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
                     }
@@ -1244,10 +1290,6 @@ internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 KeyField(stringResource(R.string.key_acr_host), k.acrHost, secret = false) { vm.setKeys(vm.keys.value.copy(acrHost = it)) }
                 KeyField(stringResource(R.string.key_acr_access), k.acrAccessKey) { vm.setKeys(vm.keys.value.copy(acrAccessKey = it)) }
                 KeyField(stringResource(R.string.key_acr_secret), k.acrSecret) { vm.setKeys(vm.keys.value.copy(acrSecret = it)) }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
-                LastErrorSection()
             }
         })
 }
@@ -1801,38 +1843,6 @@ fun SongDetailServicesPreview(
             Spacer(Modifier.height(8.dp))
             NotFoundSummary(SongStatus.NotFound(samples, quietSkipped, attempts))
             ServiceAttemptsList(attempts)
-        }
-    }
-}
-
-/** Settings → «آخرین خطا»: the last uncaught exception saved by [CrashLog], with copy / share / delete. */
-@Composable
-private fun LastErrorSection() {
-    val ctx = LocalContext.current
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    var text by remember { mutableStateOf(CrashLog.read(ctx)) }
-    Text(stringResource(R.string.last_error_title), fontWeight = FontWeight.Bold)
-    Text(stringResource(R.string.last_error_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
-    val t = text
-    if (t == null) {
-        Text(stringResource(R.string.last_error_none), style = MaterialTheme.typography.bodySmall, color = mutedColor, modifier = Modifier.padding(top = 4.dp))
-    } else {
-        androidx.compose.foundation.text.selection.SelectionContainer {
-            Text(t.take(1500), style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                modifier = Modifier.padding(top = 6.dp))
-        }
-        val copied = stringResource(R.string.last_error_copied)
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = {
-                clipboard.setText(androidx.compose.ui.text.AnnotatedString(t))
-                android.widget.Toast.makeText(ctx, copied, android.widget.Toast.LENGTH_SHORT).show()
-            }) { Text(stringResource(R.string.last_error_copy)) }
-            FilledTonalButton(onClick = {
-                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(android.content.Intent.EXTRA_TEXT, t).putExtra(android.content.Intent.EXTRA_SUBJECT, "Music Tag Fixer error")
-                runCatching { ctx.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }) { Text(stringResource(R.string.last_error_share)) }
-            OutlinedButton(onClick = { CrashLog.clear(ctx); text = null }) { Text(stringResource(R.string.last_error_clear)) }
         }
     }
 }

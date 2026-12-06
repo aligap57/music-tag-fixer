@@ -7,6 +7,17 @@
     <string name="progress_fixing">در حال درست کردن: %1$d از %2$d</string>
     <string name="stop">توقف</string>
     <string name="fix_selected">درست کردن انتخاب‌شده‌ها (%1$d)</string>
+    <string name="fix_selected_label">درست کردن</string>
+    <string name="translate_visible">ترجمهٔ همهٔ متن‌ها به فارسی (%1$d)</string>
+    <string name="translate_picked">ترجمهٔ (%1$d) متن به فارسی</string>
+    <string name="lyric_lrc_short">LRC (%1$d)</string>
+    <string name="lyric_plain_short">ساده (%1$d)</string>
+    <string name="lyric_translate_all_short">ترجمهٔ همه (%1$d)</string>
+    <string name="lyric_translate_short">ترجمه (%1$d)</string>
+    <string name="lyric_remove_short">حذف (%1$d)</string>
+    <string name="remove_visible">حذف ترجمه‌ها (%1$d)</string>
+    <string name="setting_auto_translate">ترجمه بعد از درست کردن</string>
+    <string name="setting_auto_translate_desc">اگر آهنگی که درست می‌شود متن داشته باشد، خودکار به فارسی ترجمه شود</string>
     <string name="fix_all">درست کردن همه (%1$d)</string>
     <string name="search_hint">جستجو در آهنگ‌ها</string>
     <string name="filter_all">همه</string>
@@ -354,6 +365,9 @@
     <string name="lyrics_offset_later">دیرتر کردن متن</string>
     <string name="lyrics_offset_earlier">زودتر کردن متن</string>
     <string name="lyrics_offset_reset">بازنشانی تایم متن</string>
+    <string name="lyrics_offset_save">ذخیره تایم</string>
+    <string name="msg_lyrics_offset_saved">تایم متن داخل فایل ذخیره شد</string>
+    <string name="msg_lyrics_offset_plain">این آهنگ متن زمان‌دار ندارد</string>
     <string name="lyrics_none_player">متنی برای این آهنگ نیست</string>
     <string name="notif_repair_progress_title">تعمیر فایل‌ها: %1$d از %2$d</string>
     <string name="notif_repair_done_title">تعمیر تمام شد</string>
@@ -447,12 +461,4 @@
     <string name="player_playlist_empty">هیچ‌کدام از آهنگ‌های این پلی‌لیست روی گوشی پیدا نشد.</string>
     <string name="setting_start_player">باز شدن در پلیر</string>
     <string name="setting_start_player_desc">برنامه به‌جای فهرست آهنگ‌ها با صفحهٔ پلیر (پلی‌لیست‌های .m3u) باز شود.</string>
-    <string name="last_error_title">آخرین خطا</string>
-    <string name="last_error_desc">اگه برنامه ناگهانی بسته شد، آخرین خطا اینجا ذخیره می‌شه. بازش کن، کپی کن و بفرست.</string>
-    <string name="last_error_none">خطایی ذخیره نشده.</string>
-    <string name="last_error_copy">کپی</string>
-    <string name="last_error_share">اشتراک‌گذاری</string>
-    <string name="last_error_clear">پاک کردن</string>
-    <string name="last_error_copied">کپی شد</string>
-    <string name="player_back">بازگشت</string>
 </resources>

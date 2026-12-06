@@ -276,6 +276,27 @@ object Lyrics {
     }
 
     /**
+     * Moves every line and word timestamp by [deltaMs]. A negative delta makes the lyric
+     * hit earlier, which is how a positive playback offset (lyrics ahead of the clock) is saved.
+     * Meta headers and untimed continuation lines stay as they are.
+     */
+    fun shiftTimestamps(text: String, deltaMs: Int): String {
+        if (deltaMs == 0) return text
+        fun stamp(min: Int, sec: Int, frac: String): String {
+            val extra = when (frac.length) { 0 -> 0; 1 -> frac.toInt() * 100; 2 -> frac.toInt() * 10; else -> frac.take(3).toInt() }
+            val ms = ((min * 60 + sec) * 1000 + extra + deltaMs).coerceAtLeast(0)
+            val m = ms / 60000
+            val s = (ms % 60000) / 1000
+            val cs = (ms % 1000) / 10
+            return java.lang.String.format(java.util.Locale.ROOT, "%02d:%02d.%02d", m, s, cs)
+        }
+        val line = Regex("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?]")
+        val word = Regex("<(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?>")
+        val shiftedLines = line.replace(text) { m -> "[${stamp(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3])}]" }
+        return word.replace(shiftedLines) { m -> "<${stamp(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3])}>" }
+    }
+
+    /**
      * Parses a SYLT lyric payload (encoding 0=ISO-8859-1, 1=UTF-16 with BOM, 2=UTF-16BE, 3=UTF-8).
      * Each entry is a null-terminated string followed by a 4-byte big-endian timestamp (ms when format=2).
      */

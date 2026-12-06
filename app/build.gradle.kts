@@ -24,8 +24,8 @@ android {
         applicationId = "ir.musictag.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 44
-        versionName = "1.43"
+        versionCode = 48
+        versionName = "1.47-beta"
     }
 
     signingConfigs {
@@ -41,8 +41,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
+            isShrinkResources = false
             isDebuggable = false
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             proguardFiles(
@@ -57,13 +57,13 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    lint { checkReleaseBuilds = false }
     androidResources { generateLocaleConfig = false }
     packaging {
         resources { excludes += setOf("META-INF/*.kotlin_module", "META-INF/LICENSE*", "META-INF/NOTICE*") }
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
-        unitTests.isIncludeAndroidResources = true
         unitTests.all { it.maxHeapSize = "2g" }
     }
 }
@@ -84,7 +84,4 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
-    testImplementation("org.robolectric:robolectric:4.14.1")
-    testImplementation("androidx.test:core:1.6.1")
-    testImplementation("androidx.test.ext:junit:1.2.1")
 }

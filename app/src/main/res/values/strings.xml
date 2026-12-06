@@ -8,6 +8,17 @@
     <string name="progress_fixing">Fixing: %1$d of %2$d</string>
     <string name="stop">Stop</string>
     <string name="fix_selected">Fix selected (%1$d)</string>
+    <string name="fix_selected_label">Fix selected</string>
+    <string name="translate_visible">Translate all lyrics to Persian (%1$d)</string>
+    <string name="translate_picked">Translate (%1$d) lyrics to Persian</string>
+    <string name="lyric_lrc_short">LRC (%1$d)</string>
+    <string name="lyric_plain_short">Plain (%1$d)</string>
+    <string name="lyric_translate_all_short">Translate all (%1$d)</string>
+    <string name="lyric_translate_short">Translate (%1$d)</string>
+    <string name="lyric_remove_short">Remove (%1$d)</string>
+    <string name="remove_visible">Remove translations (%1$d)</string>
+    <string name="setting_auto_translate">Translate after fixing</string>
+    <string name="setting_auto_translate_desc">When a fixed song has lyrics, translate them to Persian automatically</string>
     <string name="fix_all">Fix all (%1$d)</string>
     <string name="search_hint">Search songs</string>
     <string name="filter_all">All</string>
@@ -355,6 +366,9 @@
     <string name="lyrics_offset_later">Show lyrics later</string>
     <string name="lyrics_offset_earlier">Show lyrics earlier</string>
     <string name="lyrics_offset_reset">Reset lyrics timing</string>
+    <string name="lyrics_offset_save">Save timing</string>
+    <string name="msg_lyrics_offset_saved">Timing saved in the file</string>
+    <string name="msg_lyrics_offset_plain">This song has no timed lyrics to save</string>
     <string name="lyrics_none_player">No lyrics for this song</string>
     <string name="notif_repair_progress_title">Repairing files: %1$d of %2$d</string>
     <string name="notif_repair_done_title">Repair finished</string>
@@ -448,12 +462,4 @@
     <string name="player_playlist_empty">None of this playlist\'s songs were found on the phone.</string>
     <string name="setting_start_player">Open in Player</string>
     <string name="setting_start_player_desc">Start the app on the Player screen (your .m3u playlists) instead of the song list.</string>
-    <string name="last_error_title">Last error</string>
-    <string name="last_error_desc">The app saves the last crash here. If it closes unexpectedly, open this and send it to the developer.</string>
-    <string name="last_error_none">No error saved.</string>
-    <string name="last_error_copy">Copy</string>
-    <string name="last_error_share">Share</string>
-    <string name="last_error_clear">Delete</string>
-    <string name="last_error_copied">Copied</string>
-    <string name="player_back">Back</string>
 </resources>

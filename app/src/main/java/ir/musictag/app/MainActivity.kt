@@ -48,12 +48,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The theme is applied once in MusicTagApp.onCreate (before any Activity exists); no night-mode call here.
+        runCatching { applyNightMode(Settings(this).theme) }
         super.onCreate(savedInstanceState)
+        installCrashLog()
         hasPermission = checkPermission()
         if (hasPermission && vm.songs.value.isEmpty()) vm.reload()
-        runCatching { Notifications.refreshIdle(this) }.onFailure { CrashLog.note(this, "refreshIdle", it) }
-        runCatching { handleIntent(intent) }.onFailure { CrashLog.note(this, "handleIntent", it) }
+        Notifications.refreshIdle(this)
+        handleIntent(intent)
         setContent {
             val sender = vm.permissionRequest.value
             LaunchedEffect(sender) {
@@ -86,6 +87,16 @@ class MainActivity : AppCompatActivity() {
                 if (!hasPermission) PermissionScreen { requestPermissions() }
                 else if (vm.browse.playerMode.value) PlayerHome(vm) else MainScreen(vm)
             }
+        }
+    }
+
+    private fun installCrashLog() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                java.io.File(filesDir, "last-crash.txt").writeText(error.stackTraceToString().take(8000))
+            }
+            prev?.uncaughtException(thread, error)
         }
     }
 
