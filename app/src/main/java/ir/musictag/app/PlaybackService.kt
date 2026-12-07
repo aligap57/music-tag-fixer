@@ -31,6 +31,17 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player = p
+        // 1.48: equalizer on this player's audio session, and the home-screen widget follows playback.
+        AudioFx.attach(this, p.audioSessionId)
+        p.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) { AudioFx.attach(this@PlaybackService, audioSessionId) }
+            override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
+                if (events.containsAny(androidx.media3.common.Player.EVENT_MEDIA_METADATA_CHANGED, androidx.media3.common.Player.EVENT_IS_PLAYING_CHANGED,
+                        androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION, androidx.media3.common.Player.EVENT_PLAYBACK_STATE_CHANGED)) {
+                    WidgetState.publish(this@PlaybackService, player)
+                }
+            }
+        })
         val launch = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
@@ -56,6 +67,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        AudioFx.release()
+        player?.let { WidgetState.clear(this) }
         session?.run {
             player.release()
             release()
