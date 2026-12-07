@@ -55,7 +55,8 @@ data class LrcPreview(val song: Song, val lrc: String)
 /** Preview of translated (or translation-stripped) lyrics, saved with the pinned "Save to file" button. */
 data class TranslationPreview(val song: Song, val text: String, val titleRes: Int, val savedMsg: Int, val captionRes: Int? = null)
 
-enum class ThemeMode { AUTO, LIGHT, DARK }
+/** AUTO follows the system (dark = AMOLED), DARK = soft dark grey, AMOLED = true black. */
+enum class ThemeMode { AUTO, LIGHT, DARK, AMOLED }
 
 class Settings(context: Context) {
     var theme: ThemeMode
@@ -145,6 +146,17 @@ class Settings(context: Context) {
     /**
      * Max real Shazam requests per song (1–7). null = Auto: current behavior (up to about 7 samples).
      */
+    /** 1.48: remove website / promo junk from tags during Fix. On by default. */
+    var stripAds: Boolean
+        get() = prefs.getBoolean("strip_ads", true)
+        set(v) { prefs.edit().putBoolean("strip_ads", v).apply() }
+    var adRules: List<String>
+        get() = prefs.getString("ad_rules", null)?.let { ir.musictag.core.AdStripper.parseRules(it) } ?: ir.musictag.core.AdStripper.DEFAULT_RULES
+        set(v) { prefs.edit().putString("ad_rules", v.joinToString("\n")).apply() }
+    /** Playlists created in the app (SAF document uris, persisted read/write). */
+    var ownPlaylistDocs: Set<String>
+        get() = prefs.getStringSet("own_playlists", emptySet()) ?: emptySet()
+        set(v) { prefs.edit().putStringSet("own_playlists", v).apply() }
     var shazamMaxSamples: Int?
         get() = prefs.getInt("shazam_max_samples", 0).takeIf { it in ir.musictag.core.ShazamSampler.MAX_SAMPLES_MIN..ir.musictag.core.ShazamSampler.MAX_SAMPLES_MAX }
         set(v) { prefs.edit().putInt("shazam_max_samples", v?.coerceIn(ir.musictag.core.ShazamSampler.MAX_SAMPLES_MIN, ir.musictag.core.ShazamSampler.MAX_SAMPLES_MAX) ?: 0).apply() }
@@ -635,7 +647,8 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
         playerListsLoading.value = true
         playerListsJob = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { PlaylistRepository.loadM3u(getApplication(), list, folder?.let { android.net.Uri.parse(it) }) }.getOrDefault(emptyList())
+                runCatching { PlaylistRepository.loadM3u(getApplication(), list, folder?.let { android.net.Uri.parse(it) },
+                    settings.ownPlaylistDocs.map { android.net.Uri.parse(it) }) }.getOrDefault(emptyList())
             }
             playerLists.value = result
             playerListsLoadedFor = key
@@ -645,8 +658,10 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     fun setPlaylistFolder(uri: android.net.Uri?) {
         val ctx = getApplication<Application>()
         if (uri != null) runCatching {
-            ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+            // Read + write (1.48 playlist editor); older grants were read-only.
+            ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }.onFailure { runCatching { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
         playlistFolder.value = uri?.toString(); settings.playlistFolder = uri?.toString()
         loadPlayerLists(force = true)
     }
@@ -1242,6 +1257,301 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
             }
         }
     }
+
+    // ---------- 1.48: ad stripping, playlists editor, library tools ----------
+
+    val stripAds = mutableStateOf(settings.stripAds)
+    fun setStripAds(v: Boolean) { stripAds.value = v; settings.stripAds = v }
+    val adRules = mutableStateOf(settings.adRules)
+    fun setAdRules(v: List<String>) { adRules.value = v; settings.adRules = v }
+    val libraryToolsOpen = mutableStateOf(false)
+    /** Songs waiting for the "Add to playlist" picker; null = closed. */
+    val addToPlaylistIds = mutableStateOf<List<Long>?>(null)
+    val adCleanRunning = mutableStateOf(false)
+    val adCleanProgress = mutableStateOf(0 to 0)
+
+    /** "Clean ads from tags" for [targets]: only files that contain ads are written (write consent first). */
+    fun cleanAds(targets: List<Song>) {
+        if (adCleanRunning.value || targets.isEmpty() || running.value) return
+        adCleanRunning.value = true
+        adCleanProgress.value = 0 to targets.size
+        viewModelScope.launch {
+            var cleaned = 0; var clean = 0; var failed = 0
+            try {
+                val ctx = getApplication<Application>()
+                val stripper = ir.musictag.core.AdStripper(adRules.value)
+                // Read first (no consent needed), then ask once for the files that really change.
+                val dirty = ArrayList<Song>()
+                targets.forEachIndexed { i, song ->
+                    adCleanProgress.value = i to targets.size
+                    val has = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val head = MusicRepository.copyHeadToCache(ctx, song, "ads")
+                            try { ir.musictag.core.Tagger.hasAds(head, stripper) } finally { head.delete() }
+                        }.getOrDefault(false)
+                    }
+                    if (has) dirty.add(song) else clean++
+                }
+                if (dirty.isNotEmpty() && !ensureWriteConsent(dirty)) { message.value = UiMessage(R.string.msg_no_write_permission); return@launch }
+                dirty.forEachIndexed { i, song ->
+                    adCleanProgress.value = (targets.size - dirty.size + i) to targets.size
+                    val fields = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val backup = MusicRepository.copyToCache(ctx, song, "backup")
+                            val work = MusicRepository.workFor(backup)
+                            try {
+                                backup.copyTo(work, overwrite = true)
+                                val f = ir.musictag.core.Tagger.cleanAds(work, stripper)
+                                if (f != null) withContext(kotlinx.coroutines.NonCancellable) { MusicRepository.writeBack(ctx, song, work, backup) }
+                                f
+                            } finally { work.delete(); backup.delete() }
+                        }
+                    }
+                    fields.onSuccess { f ->
+                        if (f == null) clean++ else {
+                            cleaned++
+                            songs.value = songs.value.map { if (it.id == song.id) it.copy(title = f.title ?: it.title, artist = f.artist ?: it.artist, album = f.album ?: it.album) else it }
+                        }
+                    }.onFailure { failed++; android.util.Log.w("MusicTagFixer", "clean ads ${song.displayName}: $it") }
+                }
+                message.value = UiMessage(R.string.msg_clean_ads_done, listOf(cleaned, clean, failed))
+            } finally { adCleanRunning.value = false }
+        }
+    }
+
+    // ---- Playlist editor ----
+    val playlistBusy = mutableStateOf(false)
+    /** True when a new playlist must go through the system "Save as" picker (no writable playlist folder). */
+    fun newPlaylistNeedsPicker(): Boolean {
+        val f = playlistFolder.value ?: return true
+        return !PlaylistWriter.canWriteTree(getApplication(), android.net.Uri.parse(f))
+    }
+
+    private suspend fun writePlaylistData(view: PlaylistView, data: ByteArray): Boolean {
+        val ctx = getApplication<Application>()
+        val doc = if (view.isDocument) view.uri else PlaylistWriter.treeDocFor(ctx, playlistFolder.value, view.path)
+        if (doc != null) { withContext(Dispatchers.IO) { PlaylistWriter.write(ctx, doc, null, data) }; return true }
+        if (Build.VERSION.SDK_INT < 30 && view.path != null) {
+            withContext(Dispatchers.IO) { PlaylistWriter.write(ctx, null, view.path, data); PlaylistWriter.rescan(ctx, view.path) }
+            return true
+        }
+        val uri = view.uri ?: return false
+        // A playlist file in MediaStore: the same write-consent dialog as for songs.
+        val granted = ctx.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+            android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            val pi = runCatching { MediaStore.createWriteRequest(ctx.contentResolver, listOf(uri)) }.getOrNull() ?: return false
+            if (!askPermission(pi.intentSender)) return false
+        }
+        withContext(Dispatchers.IO) { PlaylistWriter.write(ctx, uri, null, data); PlaylistWriter.rescan(ctx, view.path) }
+        return true
+    }
+
+    private fun playlistJob(okMsg: Int, block: suspend () -> Boolean) {
+        if (playlistBusy.value) return
+        playlistBusy.value = true
+        viewModelScope.launch {
+            val ok = try { block() } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) {
+                android.util.Log.w("MusicTagFixer", "playlist: $e"); false
+            }
+            playlistBusy.value = false
+            message.value = UiMessage(if (ok) okMsg else R.string.playlist_save_failed)
+            loadPlayerLists(force = true)
+        }
+    }
+
+    /** Saves the edited order / removals of [view]. */
+    fun savePlaylist(view: PlaylistView, rows: List<PlaylistWriter.Row>) =
+        playlistJob(R.string.playlist_saved) { writePlaylistData(view, PlaylistWriter.bytes(rows, view.path)) }
+
+    fun addToPlaylist(view: PlaylistView, ids: List<Long>) {
+        val byId = songs.value.associateBy { it.id }
+        val rows = PlaylistWriter.rowsOf(view, byId)
+        val have = rows.mapNotNull { (it as? PlaylistWriter.Row.Track)?.song?.id }.toSet()
+        val add = ids.distinct().filter { it !in have }.mapNotNull { byId[it] }.map { PlaylistWriter.Row.Track(it) }
+        addToPlaylistIds.value = null
+        browse.deselect(ids)
+        playlistJob(R.string.playlist_saved) { writePlaylistData(view, PlaylistWriter.bytes(rows + add, view.path)) }
+    }
+
+    /** New playlist [name] with [ids]: in the picked playlist folder, or at [docUri] chosen in the system picker. */
+    fun createPlaylist(name: String, ids: List<Long>, docUri: android.net.Uri? = null) {
+        val byId = songs.value.associateBy { it.id }
+        val rows = ids.distinct().mapNotNull { byId[it] }.map { PlaylistWriter.Row.Track(it) }
+        addToPlaylistIds.value = null
+        browse.deselect(ids)
+        playlistJob(R.string.playlist_saved) {
+            val ctx = getApplication<Application>()
+            val uri = docUri ?: withContext(Dispatchers.IO) {
+                PlaylistWriter.createInTree(ctx, playlistFolder.value ?: return@withContext null, ir.musictag.core.M3uWriter.fileNameFor(name))
+            } ?: return@playlistJob false
+            runCatching { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            settings.ownPlaylistDocs = settings.ownPlaylistDocs + uri.toString()
+            val path = PlaylistWriter.pathOfDocument(uri)
+            withContext(Dispatchers.IO) { PlaylistWriter.write(ctx, uri, null, PlaylistWriter.bytes(rows, path)); PlaylistWriter.rescan(ctx, path) }
+            true
+        }
+    }
+
+    fun renamePlaylist(view: PlaylistView, newName: String) {
+        val ext = view.fileName?.substringAfterLast('.', "m3u8")?.takeIf { it.isNotEmpty() } ?: "m3u8"
+        val file = ir.musictag.core.M3uWriter.fileNameFor(newName.trim().removeSuffix(".$ext")).substringBeforeLast('.') + ".$ext"
+        playlistJob(R.string.playlist_saved) {
+            val ctx = getApplication<Application>()
+            val doc = if (view.isDocument) view.uri else PlaylistWriter.treeDocFor(ctx, playlistFolder.value, view.path)
+            if (doc != null) {
+                val renamed = withContext(Dispatchers.IO) { PlaylistWriter.renameDocument(ctx, doc, file) } ?: return@playlistJob false
+                if (doc.toString() in settings.ownPlaylistDocs) settings.ownPlaylistDocs = settings.ownPlaylistDocs - doc.toString() + renamed.toString()
+                return@playlistJob true
+            }
+            if (Build.VERSION.SDK_INT < 30 && view.path != null) {
+                val f = java.io.File(view.path); val to = java.io.File(f.parentFile, file)
+                val ok = withContext(Dispatchers.IO) { f.renameTo(to) }
+                if (ok) { PlaylistWriter.rescan(ctx, view.path); PlaylistWriter.rescan(ctx, to.path) }
+                return@playlistJob ok
+            }
+            val uri = view.uri ?: return@playlistJob false
+            val pi = runCatching { MediaStore.createWriteRequest(ctx.contentResolver, listOf(uri)) }.getOrNull() ?: return@playlistJob false
+            if (!askPermission(pi.intentSender)) return@playlistJob false
+            withContext(Dispatchers.IO) { PlaylistWriter.renameMediaStore(ctx, uri, file) }
+        }
+    }
+
+    /** Deletes the playlist file (the UI asked for confirmation first; MediaStore files also show the system dialog). */
+    fun deletePlaylist(view: PlaylistView) {
+        playlistJob(R.string.playlist_deleted) {
+            val ctx = getApplication<Application>()
+            if (browse.playerPlaylistKey.value == view.key) browse.openPlayerPlaylist(null)
+            val doc = if (view.isDocument) view.uri else PlaylistWriter.treeDocFor(ctx, playlistFolder.value, view.path)
+            if (doc != null) {
+                val ok = withContext(Dispatchers.IO) { PlaylistWriter.deleteDocument(ctx, doc) }
+                if (ok) settings.ownPlaylistDocs = settings.ownPlaylistDocs - doc.toString()
+                if (ok) PlaylistWriter.rescan(ctx, view.path)
+                return@playlistJob ok
+            }
+            val uri = view.uri
+            if (Build.VERSION.SDK_INT >= 30 && uri != null) {
+                val pi = runCatching { MediaStore.createDeleteRequest(ctx.contentResolver, listOf(uri)) }.getOrNull() ?: return@playlistJob false
+                return@playlistJob askPermission(pi.intentSender)
+            }
+            val ok = withContext(Dispatchers.IO) { view.path?.let { java.io.File(it).delete() } ?: false }
+            if (ok) { uri?.let { u -> runCatching { ctx.contentResolver.delete(u, null, null) } }; PlaylistWriter.rescan(ctx, view.path) }
+            ok
+        }
+    }
+
+    // ---- Library tools ----
+    val toolsDupes = mutableStateOf<List<List<Song>>?>(null)
+    val toolsExactIds = mutableStateOf<Set<Long>>(emptySet())
+    val toolsNoCover = mutableStateOf<List<Song>?>(null)
+    val toolsNoLyrics = mutableStateOf<List<Song>?>(null)
+    val toolsBusy = mutableStateOf(false)
+    val toolsProgress = mutableStateOf(0 to 0)
+    private var toolsJob: Job? = null
+
+    fun findDuplicates(exact: Boolean) {
+        if (toolsBusy.value) return
+        val list = songs.value
+        toolsBusy.value = true
+        toolsProgress.value = 0 to 0
+        toolsJob = viewModelScope.launch {
+            try {
+                val ctx = getApplication<Application>()
+                val byId = list.associateBy { it.id }
+                val items = list.map { ir.musictag.core.Duplicates.Item(it.id, it.title, it.artist, it.durationMs, it.displayName, it.sizeBytes) }
+                val stripper = ir.musictag.core.AdStripper(adRules.value)
+                val groups = withContext(Dispatchers.Default) { ir.musictag.core.Duplicates.find(items, stripper) }.map { g -> g.mapNotNull { byId[it.id] } }.toMutableList()
+                var exactIds = emptySet<Long>()
+                if (exact) {
+                    val shared = items.filter { it.sizeBytes > 0 }.groupBy { it.sizeBytes }.values.filter { it.size > 1 }.sumOf { it.size }
+                    var done = 0
+                    val ex = withContext(Dispatchers.IO) {
+                        ir.musictag.core.Duplicates.exact(items) { item ->
+                            done++; toolsProgress.value = done to shared
+                            byId[item.id]?.let { s -> runCatching { sha256(ctx, s.uri) }.getOrNull() }
+                        }
+                    }
+                    exactIds = ex.flatten().map { it.id }.toSet()
+                    val known = groups.map { g -> g.map { it.id }.toSet() }
+                    for (g in ex) { val ids = g.map { it.id }.toSet(); if (known.none { it.containsAll(ids) }) groups.add(g.mapNotNull { byId[it.id] }) }
+                }
+                toolsExactIds.value = exactIds
+                toolsDupes.value = groups
+            } finally { toolsBusy.value = false }
+        }
+    }
+
+    private fun sha256(ctx: Context, uri: android.net.Uri): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        ctx.contentResolver.openInputStream(uri)!!.use { inp ->
+            val buf = ByteArray(256 * 1024)
+            while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Reads every song's tags: no cover / no lyrics lists. */
+    fun scanCoversAndLyrics() {
+        if (toolsBusy.value) return
+        val list = songs.value
+        toolsBusy.value = true
+        toolsProgress.value = 0 to list.size
+        toolsJob = viewModelScope.launch {
+            val noCover = ArrayList<Song>(); val noLyrics = ArrayList<Song>()
+            try {
+                val ctx = getApplication<Application>()
+                list.forEachIndexed { i, s ->
+                    toolsProgress.value = i to list.size
+                    val r = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val head = MusicRepository.copyHeadToCache(ctx, s, "tools")
+                            try {
+                                val info = ir.musictag.core.Tagger.readCurrent(head)
+                                val ly = ir.musictag.core.Tagger.readLyricsState(head)
+                                (info.coverData?.isNotEmpty() == true) to (ly.hasSynced || ly.plain.isNotBlank())
+                            } finally { head.delete() }
+                        }.getOrNull()
+                    }
+                    if (r != null) { if (!r.first) noCover.add(s); if (!r.second) noLyrics.add(s) }
+                    if (i % 25 == 0) { toolsNoCover.value = noCover.toList(); toolsNoLyrics.value = noLyrics.toList() }
+                }
+            } finally {
+                toolsNoCover.value = noCover.toList(); toolsNoLyrics.value = noLyrics.toList()
+                toolsBusy.value = false
+            }
+        }
+    }
+
+    fun stopTools() { toolsJob?.cancel() }
+
+    /** Deletes one song file after the user confirmed in the app; Android 11+ also shows its own delete dialog. */
+    fun deleteSongFile(song: Song) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val ok = try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val pi = MediaStore.createDeleteRequest(ctx.contentResolver, listOf(song.uri))
+                    askPermission(pi.intentSender)
+                } else {
+                    try { withContext(Dispatchers.IO) { ctx.contentResolver.delete(song.uri, null, null) > 0 } }
+                    catch (e: SecurityException) {
+                        val rse = e as? RecoverableSecurityException ?: throw e
+                        if (askPermission(rse.userAction.actionIntent.intentSender)) withContext(Dispatchers.IO) { ctx.contentResolver.delete(song.uri, null, null) > 0 } else false
+                    }
+                }
+            } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { false }
+            message.value = UiMessage(if (ok) R.string.tools_deleted else R.string.tools_delete_failed)
+            if (ok) {
+                if (Playback.current.value?.id == song.id) Playback.stop()
+                songs.value = songs.value.filter { it.id != song.id }
+                toolsDupes.value = toolsDupes.value?.map { g -> g.filter { it.id != song.id } }?.filter { it.size > 1 }
+                toolsNoCover.value = toolsNoCover.value?.filter { it.id != song.id }
+                toolsNoLyrics.value = toolsNoLyrics.value?.filter { it.id != song.id }
+                reload()
+            }
+        }
+    }
 }
 
 class LocalizedException(val res: Int) : Exception()
@@ -1250,7 +1560,7 @@ fun applyNightMode(mode: ThemeMode) {
     androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(when (mode) {
         ThemeMode.AUTO -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
         ThemeMode.LIGHT -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
-        ThemeMode.DARK -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+        ThemeMode.DARK, ThemeMode.AMOLED -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
     })
 }
 

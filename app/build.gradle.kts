@@ -24,8 +24,8 @@ android {
         applicationId = "ir.musictag.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 49
-        versionName = "1.47"
+        versionCode = 50
+        versionName = "1.48"
     }
 
     signingConfigs {
@@ -81,6 +81,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
+    implementation("androidx.palette:palette-ktx:1.0.0")
+    implementation("androidx.glance:glance-appwidget:1.1.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

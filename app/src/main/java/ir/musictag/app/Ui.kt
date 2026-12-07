@@ -29,7 +29,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.toArgb
@@ -49,65 +51,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
-
-// Fixed high-contrast palettes (no Material You tint). Light = pure white; dark = AMOLED #000000.
-// Body text meets WCAG AAA; secondary (onSurfaceVariant) stays at least AA and is not dim grey.
-private val WhiteColors = lightColorScheme(
-    primary = Color(0xFF5E35B1), onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFEDE7F6), onPrimaryContainer = Color(0xFF1A0A3D),
-    secondary = Color(0xFF5E35B1), onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFEDE7F6), onSecondaryContainer = Color(0xFF1A0A3D),
-    background = Color(0xFFFFFFFF), onBackground = Color(0xFF121212),
-    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF121212),
-    surfaceVariant = Color(0xFFF2F2F2), onSurfaceVariant = Color(0xFF3D3D3D),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFFFFFFF), surfaceContainerHigh = Color(0xFFF5F5F5),
-    surfaceContainerHighest = Color(0xFFF0F0F0),
-    outline = Color(0xFF6B6B6B), outlineVariant = Color(0xFFBDBDBD),
-    inverseSurface = Color(0xFF121212), inverseOnSurface = Color(0xFFF5F5F5),
-    inversePrimary = Color(0xFFD0BCFF),
-    error = Color(0xFFB3261E), onError = Color(0xFFFFFFFF),
-    scrim = Color(0xFF000000),
-)
-private val AmoledColors = darkColorScheme(
-    primary = Color(0xFFD0BCFF), onPrimary = Color(0xFF1A1230),
-    primaryContainer = Color(0xFF6B4FBF), onPrimaryContainer = Color(0xFFF5F0FF),
-    secondary = Color(0xFFD0BCFF), onSecondary = Color(0xFF1A1230),
-    secondaryContainer = Color(0xFF6B4FBF), onSecondaryContainer = Color(0xFFF5F0FF),
-    background = Color(0xFF000000), onBackground = Color(0xFFF5F5F5),
-    surface = Color(0xFF000000), onSurface = Color(0xFFF5F5F5),
-    surfaceVariant = Color(0xFF000000), onSurfaceVariant = Color(0xFFD0D0D0),
-    surfaceContainerLowest = Color(0xFF000000), surfaceContainerLow = Color(0xFF000000),
-    surfaceContainer = Color(0xFF000000), surfaceContainerHigh = Color(0xFF000000),
-    surfaceContainerHighest = Color(0xFF0A0A0A),
-    outline = Color(0xFF9E9E9E), outlineVariant = Color(0xFF3A3A3A),
-    inverseSurface = Color(0xFFF5F5F5), inverseOnSurface = Color(0xFF121212),
-    inversePrimary = Color(0xFF5E35B1),
-    error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
-    scrim = Color(0xFF000000),
-)
-
-@Composable
-fun AppTheme(mode: ThemeMode, content: @Composable () -> Unit) {
-    val dark = when (mode) { ThemeMode.AUTO -> isSystemInDarkTheme(); ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
-    val colors = if (dark) AmoledColors else WhiteColors
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
-            val bar = colors.background.toArgb()
-            window.statusBarColor = bar
-            window.navigationBarColor = bar
-            window.setBackgroundDrawable(ColorDrawable(bar))
-            val insets = WindowCompat.getInsetsController(window, view)
-            insets.isAppearanceLightStatusBars = !dark
-            insets.isAppearanceLightNavigationBars = !dark
-        }
-    }
-    MaterialTheme(colorScheme = colors) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
-    }
-}
 
 private val successColor @Composable get() = if (isDarkColors()) Color(0xFF81C784) else Color(0xFF2E7D32)
 private val warnColor @Composable get() = if (isDarkColors()) Color(0xFFFFB74D) else Color(0xFFE65100)
@@ -188,27 +131,52 @@ fun MainScreen(vm: MainViewModel) {
     val lyricsRunning = convertRunning || translateRunning
     var lyricsMenu by remember { mutableStateOf(false) }
     var showLrcNotFound by remember { mutableStateOf(false) }
+    var topMenu by remember { mutableStateOf(false) }
+    val selectTargets = browse.bulkTargets(visible, { it.id }, { it in fixedIds }, forSelectAll = true, isRejected = { it in rejectedIds }, isCheckIt = { it in checkItIds })
+    val allSelected = selectTargets.isNotEmpty() && selectTargets.all { browse.isSelected(it.id) }
+    val showLyricActions = !inQueueTab && visible.isNotEmpty() && !lyricsRunning && !running
+    val translateTargets = if (selectedSongs.isNotEmpty()) selectedSongs else visible
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
-                    IconButton(onClick = { browse.setPlayerMode(true) }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.player_open)) }
                     IconButton(onClick = { vm.reload() }, enabled = !running && !lyricsRunning) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh)) }
-                    IconButton(onClick = { browse.setSettingsOpen(true) }) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
+                    Box {
+                        IconButton(onClick = { topMenu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more_options)) }
+                        DropdownMenu(expanded = topMenu, onDismissRequest = { topMenu = false }) {
+                            val cleanTargets = if (selectedSongs.isNotEmpty()) selectedSongs else visible
+                            DropdownMenuItem(text = { Text(stringResource(R.string.library_tools)) },
+                                leadingIcon = { Icon(AppIcons.Tools, null, Modifier.size(IconSize.Medium)) },
+                                onClick = { topMenu = false; vm.libraryToolsOpen.value = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.clean_ads_n, cleanTargets.size)) },
+                                leadingIcon = { Icon(AppIcons.Magic, null, Modifier.size(IconSize.Medium)) },
+                                enabled = cleanTargets.isNotEmpty() && !running && !lyricsRunning && !vm.adCleanRunning.value,
+                                onClick = { topMenu = false; vm.cleanAds(cleanTargets) })
+                            if (showLyricActions) {
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text(stringResource(R.string.lyric_lrc_short, visible.size)) },
+                                    onClick = { topMenu = false; vm.convertLyricsBulk(visible, LyricsConvertManager.Mode.TO_LRC) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.lyric_plain_short, visible.size)) },
+                                    onClick = { topMenu = false; vm.convertLyricsBulk(visible, LyricsConvertManager.Mode.TO_PLAIN) })
+                                DropdownMenuItem(text = { Text(stringResource(if (selectedSongs.isNotEmpty()) R.string.lyric_translate_short else R.string.lyric_translate_all_short, translateTargets.size)) },
+                                    onClick = { topMenu = false; vm.translateLyricsBulk(translateTargets, LyricsTranslateManager.Mode.TRANSLATE) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.lyric_remove_short, visible.size)) },
+                                    onClick = { topMenu = false; vm.translateLyricsBulk(visible, LyricsTranslateManager.Mode.REMOVE) })
+                            }
+                        }
+                    }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                colors = appBarColors(), windowInsets = WindowInsets(0),
             )
         },
         bottomBar = {
             Column {
-            MiniPlayerBar()
-            Surface(tonalElevation = 0.dp, shadowElevation = 0.dp, color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp)) {
+            Surface(tonalElevation = 0.dp, shadowElevation = 0.dp, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
                     if (vm.traceRunning.value) {
                         val (d, t) = vm.traceProgress.value
                         Text(stringResource(R.string.trace_scanning, d, t), style = MaterialTheme.typography.bodyMedium)
@@ -310,35 +278,54 @@ fun MainScreen(vm: MainViewModel) {
                                 Icon(Icons.Default.Close, stringResource(R.string.close))
                             }
                         }
+                        val fixAllLabel: @Composable RowScope.() -> Unit = {
+                            Text(
+                                stringResource(if (openPlaylist != null) R.string.fix_all_playlist else R.string.fix_all, fixAllTargets.size),
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (selectedSongs.isEmpty()) FontWeight.Bold else null,
+                            )
+                        }
+                        // 320 dp / large fonts: "Fix all" gets its own line so neither label is cut.
+                        val stackFixAll = selectedSongs.isNotEmpty() &&
+                            LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 340f
+                        if (stackFixAll) FilledTonalButton(
+                            onClick = { vm.fix(fixAllTargets, anyway = inCheckIt) },
+                            enabled = fixAllTargets.isNotEmpty(),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).heightIn(min = 44.dp),
+                            content = fixAllLabel,
+                        )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(
+                            if (selectedSongs.isNotEmpty()) Button(
                                 onClick = { vm.fix(selectedSongs, anyway = inCheckIt) },
                                 enabled = selectedSongs.isNotEmpty(),
                                 shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        stringResource(if (inCheckIt) R.string.fix_anyway else R.string.fix_selected_label),
-                                        maxLines = 1,
-                                        fontSize = 13.sp,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                    Text("(${selectedSongs.size})", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
-                                }
+                                Text(
+                                    if (inCheckIt) stringResource(R.string.fix_anyway) + " (${selectedSongs.size})"
+                                    else stringResource(R.string.fix_selected_n, selectedSongs.size),
+                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
+                                )
                             }
-                            FilledTonalButton(
+                            // Nothing selected: "Fix all" is the primary action; otherwise "Fix (n)" is and "Fix all" steps back.
+                            if (selectedSongs.isEmpty()) Button(
                                 onClick = { vm.fix(fixAllTargets, anyway = inCheckIt) },
                                 enabled = fixAllTargets.isNotEmpty(),
                                 shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.weight(1.3f).heightIn(min = 48.dp),
-                            ) {
-                                Text(
-                                    stringResource(if (openPlaylist != null) R.string.fix_all_playlist else R.string.fix_all, fixAllTargets.size),
-                                    maxLines = 2,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                content = fixAllLabel,
+                            ) else if (!stackFixAll) FilledTonalButton(
+                                onClick = { vm.fix(fixAllTargets, anyway = inCheckIt) },
+                                enabled = fixAllTargets.isNotEmpty(),
+                                shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                content = fixAllLabel,
+                            )
                             Box {
                                 IconButton(onClick = { lyricsMenu = true }, enabled = selectedSongs.isNotEmpty()) {
                                     Icon(Icons.Default.MoreVert, stringResource(R.string.more_actions))
@@ -369,6 +356,19 @@ fun MainScreen(vm: MainViewModel) {
                                         onClick = { lyricsMenu = false; vm.translateLyricsBulk(selectedSongs, LyricsTranslateManager.Mode.RELAYOUT) },
                                         enabled = selectedSongs.isNotEmpty(),
                                     )
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.add_to_playlist_n, selectedSongs.size)) },
+                                        leadingIcon = { Icon(AppIcons.PlaylistAdd, null, Modifier.size(IconSize.Medium)) },
+                                        onClick = { lyricsMenu = false; vm.addToPlaylistIds.value = selectedSongs.map { it.id } },
+                                        enabled = selectedSongs.isNotEmpty(),
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.clean_ads_n, selectedSongs.size)) },
+                                        leadingIcon = { Icon(AppIcons.Magic, null, Modifier.size(IconSize.Medium)) },
+                                        onClick = { lyricsMenu = false; vm.cleanAds(selectedSongs) },
+                                        enabled = selectedSongs.isNotEmpty() && !vm.adCleanRunning.value,
+                                    )
                                 }
                             }
                         }
@@ -377,11 +377,17 @@ fun MainScreen(vm: MainViewModel) {
             }
             }
         },
+        contentWindowInsets = WindowInsets(0),
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             OutlinedTextField(value = query, onValueChange = { browse.setQuery(it) }, singleLine = true,
-                placeholder = { Text(stringResource(R.string.search_hint)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp))
+                placeholder = { Text(stringResource(R.string.search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { browse.setQuery("") }) { Icon(Icons.Default.Close, stringResource(R.string.close)) } }) else null,
+                shape = RoundedCornerShape(28.dp),
+                colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedBorderColor = Color.Transparent),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp))
             Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = filter == BrowseState.FILTER_ALL, onClick = { browse.setFilter(BrowseState.FILTER_ALL) }, label = { Text(stringResource(R.string.filter_all)) })
@@ -421,32 +427,16 @@ fun MainScreen(vm: MainViewModel) {
                         label = { Text(stringResource(R.string.filter_lrc_not_found)) },
                         trailingIcon = if (lrcNotFoundIds.isNotEmpty()) ({ Badge { Text("${lrcNotFoundIds.size}") } }) else null)
                 }
-                val selectTargets = browse.bulkTargets(visible, { it.id }, { it in fixedIds }, forSelectAll = true, isRejected = { it in rejectedIds }, isCheckIt = { it in checkItIds })
-                val allSelected = selectTargets.isNotEmpty() && selectTargets.all { browse.isSelected(it.id) }
-                val showLyricActions = !inQueueTab && visible.isNotEmpty() && !lyricsRunning && !running
-                val translateTargets = if (selectedSongs.isNotEmpty()) selectedSongs else visible
                 val chipPad = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(enabled = selectTargets.isNotEmpty(), onClick = {
                         if (allSelected) browse.deselect(selectTargets.map { it.id }) else browse.select(selectTargets.map { it.id })
-                    }, contentPadding = chipPad) { Text(stringResource(if (allSelected) R.string.deselect_all else R.string.select_all), maxLines = 1) }
-                    if (showLyricActions) {
-                        TextButton(onClick = { vm.convertLyricsBulk(visible, LyricsConvertManager.Mode.TO_LRC) }, contentPadding = chipPad) {
-                            Text(stringResource(R.string.lyric_lrc_short, visible.size), maxLines = 1)
-                        }
-                        TextButton(onClick = { vm.convertLyricsBulk(visible, LyricsConvertManager.Mode.TO_PLAIN) }, contentPadding = chipPad) {
-                            Text(stringResource(R.string.lyric_plain_short, visible.size), maxLines = 1)
-                        }
-                        TextButton(onClick = { vm.translateLyricsBulk(translateTargets, LyricsTranslateManager.Mode.TRANSLATE) }, contentPadding = chipPad) {
-                            Text(stringResource(if (selectedSongs.isNotEmpty()) R.string.lyric_translate_short else R.string.lyric_translate_all_short, translateTargets.size), maxLines = 1)
-                        }
-                        TextButton(onClick = { vm.translateLyricsBulk(visible, LyricsTranslateManager.Mode.REMOVE) }, contentPadding = chipPad) {
-                            Text(stringResource(R.string.lyric_remove_short, visible.size), maxLines = 1)
-                        }
+                    }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                        Text(stringResource(if (allSelected) R.string.deselect_all else R.string.select_all), maxLines = 1, softWrap = false)
                     }
+                    Spacer(Modifier.weight(1f))
+                    Text(stringResource(R.string.tools_count, visible.size), style = MaterialTheme.typography.labelMedium, color = mutedColor,
+                        modifier = Modifier.padding(horizontal = 12.dp), maxLines = 1)
                 }
             }
             if (filter == BrowseState.FILTER_PROBABLE && probableIds.isNotEmpty())
@@ -586,7 +576,6 @@ fun MainScreen(vm: MainViewModel) {
         }
     }
 
-    if (browse.settingsOpen.value) SettingsDialog(vm) { browse.setSettingsOpen(false) }
     if (vm.repairDialogOpen.value) RepairDialog(vm)
     else if (vm.showRepairPrompt.value && songs.isNotEmpty() && !browse.settingsOpen.value) RepairPromptDialog(
         onRepair = { vm.openRepair() }, onLater = { vm.dismissRepairPrompt() })
@@ -619,7 +608,7 @@ fun MainScreen(vm: MainViewModel) {
             confirmButton = { TextButton(onClick = { showLrcNotFound = false }) { Text(stringResource(R.string.close)) } },
         )
     }
-    if (Playback.nowPlayingOpen.value) NowPlayingScreen()
+    if (vm.libraryToolsOpen.value) LibraryToolsScreen(vm)
     }
 }
 
@@ -651,12 +640,12 @@ fun SongCoverArt(
         image = (loaded as? CoverThumbs.Slot.Image)?.bitmap
     }
     Box(
-        modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+        modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {
         val bmp = override ?: image
         if (bmp != null) Image(bmp.asImageBitmap(), contentDescription, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        else Icon(Icons.Default.Star, contentDescription, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        else Icon(AppIcons.Library, contentDescription, tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), modifier = Modifier.size(IconSize.Medium))
     }
 }
 
@@ -1113,11 +1102,12 @@ private fun NotFoundSummary(status: SongStatus.NotFound) {
 }
 
 @Composable
-internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
-        title = { Text(stringResource(R.string.settings)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+internal fun SettingsContent(vm: MainViewModel, onDismiss: () -> Unit) {
+            var adRulesOpen by remember { mutableStateOf(false) }
+            if (adRulesOpen) AdRulesDialog(vm) { adRulesOpen = false }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingsCard {
                 Text(stringResource(R.string.setting_repair), fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.setting_repair_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
                 OutlinedButton(onClick = { onDismiss(); vm.openRepair() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -1129,9 +1119,8 @@ internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 OutlinedButton(onClick = { onDismiss(); vm.startSuspectScan() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     Text(stringResource(R.string.suspect_button))
                 }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
+                }
+                SettingsCard {
                 Text(stringResource(R.string.setting_language), fontWeight = FontWeight.Bold)
                 val lang = remember { mutableStateOf(currentAppLanguage()) }
                 for ((tag, label) in listOf("" to stringResource(R.string.option_system_language), "fa" to "فارسی", "en" to "English")) {
@@ -1139,9 +1128,10 @@ internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.setting_theme), fontWeight = FontWeight.Bold)
-                for ((mode, res) in listOf(ThemeMode.AUTO to R.string.theme_auto, ThemeMode.LIGHT to R.string.theme_light, ThemeMode.DARK to R.string.theme_dark)) {
+                for ((mode, res) in listOf(ThemeMode.AUTO to R.string.theme_auto, ThemeMode.LIGHT to R.string.theme_light, ThemeMode.DARK to R.string.theme_dark, ThemeMode.AMOLED to R.string.theme_amoled)) {
                     RadioRow(stringResource(res), vm.theme.value == mode) { vm.setTheme(mode) }
                 }
+                Text(stringResource(R.string.theme_auto_hint), style = MaterialTheme.typography.bodySmall, color = mutedColor)
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -1166,9 +1156,8 @@ internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                     }
                     Switch(checked = vm.highRefresh.value, onCheckedChange = { vm.setHighRefresh(it) })
                 }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
+                }
+                SettingsCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.setting_lyrics))
@@ -1176,7 +1165,23 @@ internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                     }
                     Switch(checked = vm.writeLyrics.value, onCheckedChange = { vm.setWriteLyrics(it) })
                 }
-                Spacer(Modifier.height(12.dp))
+                }
+                SettingsCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.setting_strip_ads))
+                        Text(stringResource(R.string.setting_strip_ads_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
+                    }
+                    Switch(checked = vm.stripAds.value, onCheckedChange = { vm.setStripAds(it) })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    OutlinedButton(onClick = { adRulesOpen = true }) { Text(stringResource(R.string.ad_rules_edit), maxLines = 1, softWrap = false) }
+                    OutlinedButton(onClick = { onDismiss(); vm.browse.setPlayerMode(false); vm.libraryToolsOpen.value = true }) {
+                        Text(stringResource(R.string.library_tools), maxLines = 1, softWrap = false)
+                    }
+                }
+                }
+                SettingsCard {
                 LaunchedEffect(Unit) { vm.refreshStorage() }
                 LyricsStorageSection(
                     writeLyrics = vm.writeLyrics.value,
@@ -1222,9 +1227,8 @@ internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                     }
                     Switch(checked = vm.fullScanLong.value, onCheckedChange = { vm.setFullScanLong(it) })
                 }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
+                }
+                SettingsCard {
                 Text(stringResource(R.string.shazam_speed), fontWeight = FontWeight.Bold)
                 LaunchedEffect(Unit) { vm.refreshShazamRate() }
                 RadioRow(stringResource(R.string.shazam_mode_auto), !vm.shazamManualOn.value) { vm.setShazamPacing(false) }
@@ -1272,16 +1276,14 @@ internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 FilledTonalButton(onClick = { vm.resetShazamSpeed() }, modifier = Modifier.padding(top = 6.dp)) {
                     Text(stringResource(R.string.reset_shazam_speed))
                 }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
+                }
+                SettingsCard {
                 Text(stringResource(R.string.trace_scan), fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.trace_scan_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
                 FilledTonalButton(onClick = { vm.traceScan(); onDismiss() }, enabled = !vm.running.value && !vm.traceRunning.value && vm.songs.value.isNotEmpty(),
                     modifier = Modifier.padding(top = 6.dp)) { Text(stringResource(R.string.trace_scan)) }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
+                }
+                SettingsCard {
                 Text(stringResource(R.string.setting_services), fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.setting_services_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
                 val k = vm.keys.value
@@ -1290,8 +1292,37 @@ internal fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 KeyField(stringResource(R.string.key_acr_host), k.acrHost, secret = false) { vm.setKeys(vm.keys.value.copy(acrHost = it)) }
                 KeyField(stringResource(R.string.key_acr_access), k.acrAccessKey) { vm.setKeys(vm.keys.value.copy(acrAccessKey = it)) }
                 KeyField(stringResource(R.string.key_acr_secret), k.acrSecret) { vm.setKeys(vm.keys.value.copy(acrSecret = it)) }
+                }
+                Text("Music Tag Fixer " + FixedMarks.appVersion(LocalContext.current) + " · Vazirmatn font: SIL Open Font License 1.1",
+                    style = MaterialTheme.typography.labelSmall, color = mutedColor, modifier = Modifier.padding(vertical = 8.dp))
             }
-        })
+}
+
+/** Rounded settings group on a raised surface. */
+@Composable
+internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), content = content)
+    }
+}
+
+/** Editable list of ad / site-name rules for "Remove site ads from tags". */
+@Composable
+internal fun AdRulesDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(vm.adRules.value.joinToString("\n")) }
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ad_rules_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.ad_rules_hint), style = MaterialTheme.typography.bodySmall, color = mutedColor)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 360.dp),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+                TextButton(onClick = { text = ir.musictag.core.AdStripper.DEFAULT_RULES.joinToString("\n") }) { Text(stringResource(R.string.ad_rules_reset)) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.setAdRules(ir.musictag.core.AdStripper.parseRules(text)); onDismiss() }) { Text(stringResource(R.string.ad_rules_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
 
@@ -1324,6 +1355,7 @@ fun SongOverlays(vm: MainViewModel, playQueue: List<Song>) {
     browse.tagsId.value?.let { id -> songs.firstOrNull { it.id == id } }?.let { s ->
         TagEditorDialog(vm, s) { browse.openTags(null) }
     }
+    vm.addToPlaylistIds.value?.let { ids -> AddToPlaylistDialog(vm, ids) { vm.addToPlaylistIds.value = null } }
     vm.lrcPreview.value?.let { preview ->
         LrcPreviewDialog(preview.lrc, busy = vm.lyricsBusy.value, onConfirm = {
             vm.writeSyncedLyrics(preview.song, preview.lrc) { }
@@ -1468,6 +1500,10 @@ private fun SongDetailDialog(song: Song, status: SongStatus?, player: TracklistP
                         OutlinedButton(onClick = onEditLyrics, enabled = status !is SongStatus.Working && status !is SongStatus.Queued, modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.edit_lyrics), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                    }
+                    if (vm != null) OutlinedButton(onClick = { vm.addToPlaylistIds.value = listOf(song.id) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Icon(AppIcons.PlaylistAdd, null, Modifier.size(IconSize.Small)); Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.add_to_playlist), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     if (vm != null && lyricsState != null) {
                         Spacer(Modifier.height(8.dp))

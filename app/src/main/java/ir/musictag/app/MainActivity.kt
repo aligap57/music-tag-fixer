@@ -85,7 +85,7 @@ class MainActivity : AppCompatActivity() {
             }
             AppTheme(vm.theme.value) {
                 if (!hasPermission) PermissionScreen { requestPermissions() }
-                else if (vm.browse.playerMode.value) PlayerHome(vm) else MainScreen(vm)
+                else AppShell(vm)
             }
         }
     }
