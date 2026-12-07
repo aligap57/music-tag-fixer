@@ -707,3 +707,18 @@ Tests: `M3uPlayerTest` (Samsung-style relative export with #EXTINF, Windows sepa
 
 In the Player screen, long-pressing a song opens the same song info sheet as tapping a song on the main list (Play, Lyrics, Edit tags, Edit lyrics, Convert to synced, Fix, Close, Full scan), instead of jumping straight to Edit tags.
 
+
+## 1.48 (versionCode 50)
+
+A modern AMOLED look and a real everyday player.
+
+- **Look:** new AMOLED theme (pure black `#000`, surfaces `#0E0E10` / `#161618`, soft violet accent) next to White / Dark / Follow system; Follow system uses AMOLED when the phone is dark. Vazirmatn (SIL OFL 1.1, licence in `licenses/` and the app's assets) for all text, rounded cards, consistent icon sizes.
+- **Navigation:** bottom bar Library / Player / Settings replaces the ▶ / ⚙ top-bar buttons; Back closes the current screen first. «باز شدن در پلیر» still starts on Player.
+- **Library declutter:** one prominent Fix button (Fix all when nothing is selected, Fix (n) otherwise); bulk lyric / ad / playlist actions are in ⋮. Labels never wrap; checked at 320 dp with font scale 1.3 (Fix all gets its own line there).
+- **Now Playing:** background gradient and accent from the cover (androidx.palette) with a WCAG-contrast fallback; the mini player expands into Now Playing with a shared-element animation; sleep timer (15/30/45/60/90 min, end of song, custom) with a fade-out; 5-band equalizer + bass boost with 10 presets (android.media.audiofx on the player's audio session, saved in the app).
+- **Widget:** Glance home-screen widget with cover, title, artist and previous / play-pause / next. Notification and lock-screen controls come from the Media3 MediaSessionService.
+- **Playlists:** create, rename, delete, add songs (song sheet or multi-select), remove and drag to reorder. Files are UTF-8 `.m3u8` with `#EXTINF` and relative paths when possible; only playlists you created or chose to edit are written (SAF document / picked folder, or MediaStore write consent).
+- **Library tools (⋮):** duplicates (normalised title + artist, length ±2 s, optional exact content hash), songs without cover, songs without lyrics; Fix / open song sheet / select all → Fix. Deleting a file always asks first.
+- **Ads in tags:** «حذف تبلیغ سایت‌ها از تگ‌ها» (on by default) strips site / channel ads (`[ PapilMusic.ir ]`, `(www…)`, `@channel`, `دانلود از …`) from title, artist, album, album artist, genre and comment during Fix, plus a batch «پاک کردن تبلیغ از تگ‌ها». Editable rule list (`re:` for regex). Real names like `Mr. Mister`, `t.A.T.u.`, `(Live)`, `[Remix]` are kept.
+
+Tests: `AdStripperTest`, `M3uWriterTest`, `DuplicatesTest`, `CoverPaletteTest`, `SleepTimerTest`, `EqPresetsTest`; Paparazzi `Preview148ScreenshotTest` (+ 320 dp / ×1.3 variant) → `dist/preview-1.48-*.png`.
