@@ -484,6 +484,9 @@ object BatchManager {
         try {
             backup.copyTo(work, overwrite = true)
             Tagger.write(work, info, options.copy(marker = ir.musictag.core.FixMarker.now(version, ir.musictag.core.FixMarker.TYPE_TAG, info.source)))
+            // 1.48: remove site ads from the text fields (on by default; Settings).
+            val st = Settings(ctx)
+            if (st.stripAds) runCatching { Tagger.cleanAds(work, ir.musictag.core.AdStripper(st.adRules)) }
             CancelToken.checkCurrent()
         } catch (e: Throwable) {
             work.delete(); backup.delete(); throw e

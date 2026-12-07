@@ -215,6 +215,52 @@ object Tagger {
         }
     }
 
+    /** Fields "Remove site ads from tags" looks at. */
+    val AD_FIELDS = listOf(FieldKey.TITLE, FieldKey.ARTIST, FieldKey.ALBUM, FieldKey.ALBUM_ARTIST, FieldKey.GENRE, FieldKey.COMMENT)
+
+    private fun adEdits(tag: Tag, stripper: AdStripper): Map<FieldKey, String> {
+        val out = LinkedHashMap<FieldKey, String>()
+        for (k in AD_FIELDS) {
+            val all = try { tag.getAll(k) } catch (_: Exception) { emptyList<String>() }
+            // Several comment frames (iTunes data, other languages): leave them alone.
+            if (all.size != 1) continue
+            val v = all[0] ?: continue
+            val c = stripper.clean(v) ?: continue
+            if (c == v) continue
+            // Never blank the title or artist: keep the original if it was nothing but junk.
+            if (c.isBlank() && (k == FieldKey.TITLE || k == FieldKey.ARTIST)) continue
+            out[k] = c
+        }
+        return out
+    }
+
+    /** True when the file's title / artist / album / album artist / genre / comment contain site ads. */
+    fun hasAds(file: File, stripper: AdStripper): Boolean = try {
+        val tag = AudioFileIO.read(file).tag
+        tag != null && adEdits(tag, stripper).isNotEmpty()
+    } catch (_: Exception) { false }
+
+    /**
+     * Removes site ads from the text fields in place; everything else (cover, lyrics, chapters, other frames) stays.
+     * Returns the fields after cleaning, or null when nothing had to change.
+     */
+    fun cleanAds(file: File, stripper: AdStripper): TextFields? {
+        WriteGuard.check(file)
+        val chapters = if (file.extension.equals("mp3", true)) runCatching { Id3Chapters.read(file) }.getOrDefault(emptyList()) else emptyList()
+        val audio = AudioFileIO.read(file)
+        val tag: Tag = (if (audio is MP3File) audio.iD3v2Tag else audio.tag) ?: return null
+        val edits = adEdits(tag, stripper)
+        if (edits.isEmpty()) return null
+        for ((k, v) in edits) {
+            try { tag.deleteField(k) } catch (_: Exception) {}
+            if (v.isNotBlank()) try { tag.setField(k, v) } catch (_: Exception) {}
+        }
+        if (audio is MP3File) audio.save() else audio.commit()
+        if (chapters.isNotEmpty()) Id3Chapters.write(file, chapters)
+        fun g(k: FieldKey) = try { tag.getFirst(k)?.takeIf { it.isNotEmpty() } } catch (_: Exception) { null }
+        return TextFields(g(FieldKey.TITLE), g(FieldKey.ARTIST), g(FieldKey.ALBUM), g(FieldKey.ALBUM_ARTIST), g(FieldKey.YEAR), g(FieldKey.GENRE), g(FieldKey.TRACK))
+    }
+
     /** Manual "Edit tags" fields. Blank values clear the corresponding frame; everything else is left alone. */
     data class TextFields(
         val title: String? = null,
