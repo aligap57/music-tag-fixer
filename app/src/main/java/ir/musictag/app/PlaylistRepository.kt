@@ -8,7 +8,10 @@ import android.provider.MediaStore
 import ir.musictag.core.Playlists
 import java.io.File
 
-/** A playlist on the device and its entries matched to library songs. Playlist files are only read, never written. */
+/**
+ * A playlist on the device and its entries matched to library songs. Files are only written by the 1.48 playlist
+ * editor ([PlaylistWriter]), and only after the user created the playlist or chose to edit it.
+ */
 data class PlaylistView(
     val key: String,
     val name: String,
@@ -16,13 +19,19 @@ data class PlaylistView(
     val matches: List<Playlists.Match>,
     /** The file could not be read and MediaStore had no members for it. */
     val unreadable: Boolean = false,
+    /** Where the file was read from: a Storage Access Framework document, or a MediaStore files entry. */
+    val uri: Uri? = null,
+    /** [uri] is a SAF document (picked folder or a playlist created in the app): writable without MediaStore consent. */
+    val isDocument: Boolean = false,
+    /** File name with extension. */
+    val fileName: String? = null,
 ) {
     val foundIds: List<Long> get() = matches.mapNotNull { it.songId }.distinct()
     val missing: Int get() = matches.count { it.songId == null }
 }
 
 object PlaylistRepository {
-    private data class Source(val key: String, val name: String, val path: String?, val uri: Uri?, val playlistId: Long?)
+    private data class Source(val key: String, val name: String, val path: String?, val uri: Uri?, val playlistId: Long?, val isDocument: Boolean = false)
     private const val MAX_BYTES = 8 * 1024 * 1024
 
     /** Finds playlist files (MediaStore.Files by extension / MIME) and MediaStore.Audio.Playlists, then matches them. */
@@ -35,13 +44,23 @@ object PlaylistRepository {
      * Player screen: only .m3u / .m3u8 files on storage (the user exports Samsung Music playlists to m3u), no
      * MediaStore playlist table. Same parser and matching as [load].
      */
-    fun loadM3u(ctx: Context, songs: List<Song>, folder: Uri? = null): List<PlaylistView> {
+    fun loadM3u(ctx: Context, songs: List<Song>, folder: Uri? = null, ownDocs: List<Uri> = emptyList()): List<PlaylistView> {
         val refs = songs.map { Playlists.SongRef(it.id, it.path, it.displayName, it.sizeBytes, it.durationMs) }
         val found = LinkedHashMap<String, Source>()
-        discover(ctx, Playlists.m3uExtensions, mediaStorePlaylists = false).forEach { found[it.key] = it }
+        // Playlists created in the app (SAF documents) and the picked folder come first: they can be written back directly.
+        for (u in ownDocs) runCatching { ownDoc(ctx, u) }.getOrNull()?.let { if (it.key !in found) found[it.key] = it }
         // A folder the user picked (Storage Access Framework): covers phones where MediaStore hides playlist files.
         if (folder != null) runCatching { treeM3u(ctx, folder) }.getOrDefault(emptyList()).forEach { if (it.key !in found) found[it.key] = it }
+        discover(ctx, Playlists.m3uExtensions, mediaStorePlaylists = false).forEach { if (it.key !in found) found[it.key] = it }
         return found.values.map { src -> read(ctx, src, refs) }.sortedBy { it.name.lowercase() }
+    }
+
+    private fun ownDoc(ctx: Context, uri: Uri): Source? {
+        val name = ctx.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        } ?: return null
+        val path = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()?.let { Playlists.pathOfDocumentId(it) }
+        return Source(path ?: "doc:$uri", name, path, uri, null, isDocument = true)
     }
 
     private fun treeM3u(ctx: Context, tree: Uri): List<Source> {
@@ -57,7 +76,7 @@ object PlaylistRepository {
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) { if (depth < 4 && !name.startsWith(".")) walk(id, depth + 1) }
                     else if (Playlists.isM3u(name)) {
                         val path = Playlists.pathOfDocumentId(id)
-                        out.add(Source(path ?: "tree:$id", name, path, DocumentsContract.buildDocumentUriUsingTree(tree, id), null))
+                        out.add(Source(path ?: "tree:$id", name, path, DocumentsContract.buildDocumentUriUsingTree(tree, id), null, isDocument = true))
                     }
                 }
             }
@@ -125,10 +144,12 @@ object PlaylistRepository {
         val data = bytes(ctx, src)
         if (data != null) {
             val entries = Playlists.parse(data, src.name, src.path?.substringBeforeLast('/', ""))
-            return PlaylistView(src.key, src.name.substringBeforeLast('.'), src.path, Playlists.resolve(entries, refs))
+            return PlaylistView(src.key, src.name.substringBeforeLast('.'), src.path, Playlists.resolve(entries, refs),
+                uri = src.uri.takeIf { src.playlistId == null }, isDocument = src.isDocument, fileName = src.name)
         }
         // File not readable (permissions): use MediaStore's members if it has them.
-        val pid = src.playlistId ?: return PlaylistView(src.key, src.name.substringBeforeLast('.'), src.path, emptyList(), unreadable = true)
+        val pid = src.playlistId ?: return PlaylistView(src.key, src.name.substringBeforeLast('.'), src.path, emptyList(), unreadable = true,
+            uri = src.uri, isDocument = src.isDocument, fileName = src.name)
         val byId = refs.associateBy { it.id }
         val matches = ArrayList<Playlists.Match>()
         @Suppress("DEPRECATION")

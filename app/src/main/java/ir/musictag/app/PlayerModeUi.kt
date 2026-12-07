@@ -16,12 +16,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -79,23 +80,46 @@ fun PlayerHome(vm: MainViewModel) {
     val overlayOpen = browse.detailId.value != null || browse.tagsId.value != null || browse.lyricsId.value != null ||
         vm.lrcPreview.value != null || vm.translationPreview.value != null
     val leavePlayer = { browse.setPlayerMode(false) }
-    BackHandler(enabled = !Playback.nowPlayingOpen.value && !overlayOpen) {
+    var editing by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var menu by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var newOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var renameOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var deleteOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
+    BackHandler(enabled = !Playback.nowPlayingOpen.value && !overlayOpen && !editing) {
         if (open != null) browse.openPlayerPlaylist(null) else leavePlayer()
     }
+    if (editing && open != null) { PlaylistEditor(vm, open) { editing = false }; return }
+    if (newOpen) NewPlaylistDialog(vm, emptyList()) { newOpen = false }
+    if (renameOpen && open != null) RenamePlaylistDialog(vm, open) { renameOpen = false }
+    if (deleteOpen && open != null) DeletePlaylistDialog(vm, open) { deleteOpen = false }
 
     Box(Modifier.fillMaxSize()) {
         PlayerFrame(
             title = open?.name ?: stringResource(R.string.player_title),
-            onBack = if (open != null) ({ browse.openPlayerPlaylist(null) }) else leavePlayer,
+            onBack = if (open != null) ({ browse.openPlayerPlaylist(null) }) else null,
             onRefresh = { vm.reload(); vm.loadPlayerLists(force = true) },
             onTags = { browse.setPlayerMode(false) },
             onSettings = { browse.setSettingsOpen(true) },
-            bottom = { MiniPlayerBar() },
+            bottom = { },
+            actions = {
+                if (open == null) IconButton(onClick = { newOpen = true }) { Icon(AppIcons.PlaylistAdd, stringResource(R.string.playlist_new)) }
+                else Box {
+                    IconButton(onClick = { menu = true }) { Icon(androidx.compose.material.icons.Icons.Default.MoreVert, stringResource(R.string.more_options)) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.playlist_edit)) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                            enabled = !open.unreadable, onClick = { menu = false; editing = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.playlist_rename)) }, onClick = { menu = false; renameOpen = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.playlist_delete), color = MaterialTheme.colorScheme.error) },
+                            onClick = { menu = false; deleteOpen = true })
+                    }
+                }
+            },
         ) {
             if (open == null) PlaylistCardsContent(
                 cards, loading = vm.playerListsLoading.value || (vm.loading.value && songs.isEmpty()),
                 folderName = vm.playlistFolder.value?.let { folderLabel(it) },
                 onOpen = { browse.openPlayerPlaylist(it) }, onPickFolder = { folderPicker.launch(null) },
+                onNew = { newOpen = true },
             )
             else PlaylistSongsContent(
                 songs = openSongs, totalMs = openCard?.totalMs ?: 0L, missing = open.missing,
@@ -106,9 +130,7 @@ fun PlayerHome(vm: MainViewModel) {
                 onShuffle = { if (openSongs.isNotEmpty()) { Playback.shuffle.value = true; Playback.play(ctx, openSongs, openSongs.indices.random()) } },
             )
         }
-        if (browse.settingsOpen.value) SettingsDialog(vm) { browse.setSettingsOpen(false) }
         SongOverlays(vm, playQueue = openSongs)
-        if (Playback.nowPlayingOpen.value) NowPlayingScreen()
     }
 }
 
@@ -128,8 +150,10 @@ fun PlayerFrame(
     onTags: () -> Unit,
     onSettings: () -> Unit,
     bottom: @Composable () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
+    // 1.48: Library / Settings moved to the bottom navigation bar; onTags / onSettings stay for callers.
     Scaffold(
         topBar = {
             TopAppBar(
@@ -139,16 +163,13 @@ fun PlayerFrame(
                 },
                 actions = {
                     IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh)) }
-                    IconButton(onClick = onTags) { Icon(Icons.Default.Edit, stringResource(R.string.player_to_tags)) }
-                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
+                    actions()
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                colors = appBarColors(), windowInsets = WindowInsets(0),
             )
         },
-        bottomBar = { Column(Modifier.fillMaxWidth().navigationBarsPadding()) { bottom() } },
+        bottomBar = { Column(Modifier.fillMaxWidth()) { bottom() } },
+        contentWindowInsets = WindowInsets(0),
     ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { content() } }
 }
 
@@ -160,6 +181,7 @@ fun PlaylistCardsContent(
     onOpen: (String) -> Unit,
     onPickFolder: () -> Unit,
     coverOf: (Song) -> Bitmap? = { null },
+    onNew: (() -> Unit)? = null,
 ) {
     when {
         loading && cards.isEmpty() -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -169,11 +191,25 @@ fun PlaylistCardsContent(
             Text(stringResource(R.string.player_empty), textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             FilledTonalButton(onClick = onPickFolder) { Text(stringResource(R.string.player_pick_folder)) }
+            if (onNew != null) TextButton(onClick = onNew) { Text(stringResource(R.string.playlist_new)) }
             folderName?.let { Text(stringResource(R.string.player_folder, it), style = MaterialTheme.typography.labelSmall, color = muted, modifier = Modifier.padding(top = 6.dp)) }
         }
         else -> LazyColumn(Modifier.fillMaxSize()) {
+            if (onNew != null) item(key = "new") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(RoundedCornerShape(16.dp))
+                    .combinedClickable(onClick = onNew).padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer), Alignment.Center) {
+                        Icon(AppIcons.PlaylistAdd, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(IconSize.Large))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Text(stringResource(R.string.playlist_new), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                }
+            }
             items(cards, key = { it.key }) { c ->
-                Row(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(c.key) }).padding(horizontal = 16.dp, vertical = 10.dp),
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(RoundedCornerShape(16.dp))
+                    .combinedClickable(onClick = { onOpen(c.key) }).padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     PlaylistCollage(c.covers, 64.dp, coverOf)
                     Spacer(Modifier.width(14.dp))
@@ -201,10 +237,10 @@ fun PlaylistCardsContent(
 /** 2x2 cover collage (one cover fills the square when the playlist has fewer than 4 songs). */
 @Composable
 fun PlaylistCollage(covers: List<Song>, size: Dp, coverOf: (Song) -> Bitmap? = { null }) {
-    val shape = RoundedCornerShape(8.dp)
-    Box(Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.primaryContainer), Alignment.Center) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
         when {
-            covers.isEmpty() -> Icon(Icons.AutoMirrored.Filled.List, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            covers.isEmpty() -> Icon(AppIcons.QueueMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(IconSize.Large))
             covers.size < 4 -> SongCoverArt(covers[0], Modifier.fillMaxSize(), override = coverOf(covers[0]))
             else -> Column(Modifier.fillMaxSize()) {
                 for (r in 0..1) Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -241,12 +277,12 @@ fun PlaylistSongsContent(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onPlayAll, enabled = songs.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.player_play_all))
+                        Icon(Icons.Default.PlayArrow, null, Modifier.size(IconSize.Small)); Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.player_play_all), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     FilledTonalButton(onClick = onShuffle, enabled = songs.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                        Icon(PlayerIcons.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.player_shuffle_all))
+                        Icon(PlayerIcons.Shuffle, null, Modifier.size(IconSize.Small)); Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.player_shuffle_all), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Text(stringResource(R.string.player_hint), style = MaterialTheme.typography.labelSmall, color = muted, modifier = Modifier.padding(top = 6.dp))
