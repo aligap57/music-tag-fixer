@@ -54,6 +54,10 @@ object Playback {
     val album = mutableStateOf("")
     val queue = mutableStateOf<List<Song>>(emptyList())
     val wantsNotifications = mutableStateOf(false)
+    /** 1.48 sleep timer: null = off. */
+    val sleepMode = mutableStateOf<ir.musictag.core.SleepTimer.Mode?>(null)
+    val sleepRemainingMs = mutableStateOf(0L)
+    private var sleepJob: Job? = null
 
     private var controller: MediaController? = null
     private var connecting = false
@@ -223,7 +227,51 @@ object Playback {
         repeatMode.value = next
     }
 
+    /** Starts (or replaces) the sleep timer. The volume fades out at the end, then playback pauses and the volume is restored. */
+    fun startSleepTimer(mode: ir.musictag.core.SleepTimer.Mode) {
+        cancelSleepTimer()
+        val T = ir.musictag.core.SleepTimer
+        sleepMode.value = mode
+        val deadline = if (mode is ir.musictag.core.SleepTimer.Mode.Minutes) T.deadline(android.os.SystemClock.elapsedRealtime(), mode.minutes) else 0L
+        val trackId = current.value?.id
+        sleepJob = scope.launch {
+            var lastRemaining = Long.MAX_VALUE
+            while (isActive) {
+                val c = controller
+                val pos = c?.currentPosition ?: positionMs.value
+                val dur = c?.duration?.takeIf { it > 0 } ?: durationMs.value
+                val rem = T.remainingMs(mode, android.os.SystemClock.elapsedRealtime(), deadline, pos, dur)
+                val endOfTrack = mode == ir.musictag.core.SleepTimer.Mode.EndOfTrack
+                // End of track: the song changed (auto-advance) or restarted (repeat one) before we caught the end.
+                val passed = endOfTrack && (current.value?.id != trackId || (lastRemaining < 3_000 && rem > lastRemaining + 5_000))
+                if (passed) { finishSleep(c, rewind = true); break }
+                sleepRemainingMs.value = rem
+                if (c != null && c.isPlaying) runCatching { c.volume = T.volumeAt(rem, T.fadeFor(mode, dur)) }
+                if (T.shouldStop(rem) || (endOfTrack && rem <= 200)) { finishSleep(c, rewind = false); break }
+                lastRemaining = rem
+                delay(200)
+            }
+        }
+    }
+
+    private fun finishSleep(c: MediaController?, rewind: Boolean) {
+        runCatching { c?.pause() }
+        if (rewind) runCatching { c?.seekTo(0) }
+        runCatching { c?.volume = 1f }
+        sleepMode.value = null
+        sleepRemainingMs.value = 0
+        sleepJob = null
+    }
+
+    fun cancelSleepTimer() {
+        sleepJob?.cancel(); sleepJob = null
+        if (sleepMode.value != null) runCatching { controller?.volume = 1f }
+        sleepMode.value = null
+        sleepRemainingMs.value = 0
+    }
+
     fun stop() {
+        cancelSleepTimer()
         controller?.let {
             it.stop()
             it.clearMediaItems()

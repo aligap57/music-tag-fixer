@@ -171,21 +171,22 @@ fun MiniPlayerBarContent(
     Surface(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        color = scheme.surface,
-        modifier = modifier.fillMaxWidth().clickable(onClick = onOpen),
+        color = scheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).sharedPlayer("np-container", bounds = true)
+            .clip(RoundedCornerShape(18.dp)).clickable(onClick = onOpen),
     ) {
         Column {
-            HorizontalDivider(color = scheme.outline)
             Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(scheme.primaryContainer),
+                    Modifier.size(48.dp).sharedPlayer("np-cover").clip(RoundedCornerShape(10.dp)).background(scheme.primaryContainer),
                     Alignment.Center,
                 ) {
                     if (cover != null) Image(cover, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    else Icon(Icons.Default.Star, null, tint = scheme.onPrimaryContainer)
+                    else Icon(AppIcons.Library, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(IconSize.Medium))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -201,9 +202,12 @@ fun MiniPlayerBarContent(
                 // Always LTR so the order stays prev, play/pause, next, close.
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
-                            Icon(PlayerIcons.SkipPrevious, stringResource(R.string.player_prev), tint = scheme.onSurface)
-                        }
+                        // Narrow screens / large fonts: drop "previous" so the title stays readable.
+                        if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp /
+                            androidx.compose.ui.platform.LocalDensity.current.fontScale >= 340f)
+                            IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
+                                Icon(PlayerIcons.SkipPrevious, stringResource(R.string.player_prev), tint = scheme.onSurface)
+                            }
                         IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 if (playing) PlayerIcons.Pause else Icons.Filled.PlayArrow,
@@ -293,9 +297,22 @@ fun NowPlayingScreen() {
         }
     }
 
+    var palette by remember { mutableStateOf(ir.musictag.core.CoverPalette.fallback) }
+    LaunchedEffect(androidCover) {
+        palette = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { coverPaletteOf(androidCover) }
+    }
+    var sleepOpen by remember { mutableStateOf(false) }
+    var eqOpen by remember { mutableStateOf(false) }
+    if (sleepOpen) SleepTimerDialog { sleepOpen = false }
+    if (eqOpen) EqualizerDialog { eqOpen = false }
+    val sleepOn = Playback.sleepMode.value != null
     val lyricsFontSp = vm.lyricsFontSp.value
     val lyricsOffsetMs = vm.lyricsOffsetMs.value
     NowPlayingContent(
+        palette = palette,
+        sleepLabel = if (sleepOn) ir.musictag.core.SleepTimer.label(Playback.sleepRemainingMs.value) else null,
+        onSleep = { sleepOpen = true },
+        onEqualizer = { eqOpen = true },
         title = title,
         artist = artist,
         cover = cover,
@@ -455,9 +472,14 @@ fun NowPlayingContent(
     onLyricsOffsetReset: () -> Unit = {},
     onLyricsOffsetSave: () -> Unit = {},
     lyricsOffsetSaving: Boolean = false,
+    palette: ir.musictag.core.CoverPalette.Colors = ir.musictag.core.CoverPalette.fallback,
+    sleepLabel: String? = null,
+    onSleep: (() -> Unit)? = null,
+    onEqualizer: (() -> Unit)? = null,
 ) {
-    Box(modifier.fillMaxSize().background(Color.Black)) {
-        NowPlayingBackdrop(cover, preBlurred)
+    val accent = Color(palette.accent)
+    Box(modifier.fillMaxSize().sharedPlayer("np-container", bounds = true).background(Color.Black)) {
+        NowPlayingBackdrop(cover, preBlurred, palette)
         Column(
             Modifier
                 .fillMaxSize()
@@ -483,6 +505,17 @@ fun NowPlayingContent(
                 val canGrow = NowPlayingLayout.canGrowFont(lyricsFontSp)
                 val shrinkLabel = stringResource(R.string.lyrics_font_smaller)
                 val growLabel = stringResource(R.string.lyrics_font_larger)
+                if (onSleep != null) {
+                    if (sleepLabel != null) Text(sleepLabel, color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    IconButton(onClick = onSleep) {
+                        Icon(AppIcons.Bedtime, stringResource(R.string.sleep_timer), tint = if (sleepLabel != null) accent else LyricWhite.copy(alpha = 0.9f),
+                            modifier = Modifier.size(22.dp))
+                    }
+                }
+                if (onEqualizer != null) IconButton(onClick = onEqualizer) {
+                    Icon(AppIcons.Equalizer, stringResource(R.string.equalizer),
+                        tint = if (AudioFx.enabled.value) accent else LyricWhite.copy(alpha = 0.9f), modifier = Modifier.size(22.dp))
+                }
                 IconButton(
                     onClick = onLyricsFontSmaller,
                     enabled = canShrink,
@@ -557,6 +590,7 @@ fun NowPlayingContent(
                 onPrevious = onPrevious,
                 onNext = onNext,
                 onSeek = onSeek,
+                palette = palette,
             )
         }
     }
@@ -826,7 +860,7 @@ private class LyricsScrollHolder {
 }
 
 @Composable
-private fun NowPlayingBackdrop(cover: ImageBitmap?, preBlurred: Bitmap?) {
+private fun NowPlayingBackdrop(cover: ImageBitmap?, preBlurred: Bitmap?, palette: ir.musictag.core.CoverPalette.Colors) {
     when {
         Build.VERSION.SDK_INT >= 31 && cover != null -> {
             Image(
@@ -847,12 +881,13 @@ private fun NowPlayingBackdrop(cover: ImageBitmap?, preBlurred: Bitmap?) {
         }
         else -> Box(Modifier.fillMaxSize().background(Color(0xFF0A0A12)))
     }
+    // Cover-tinted gradient (androidx.palette, contrast-checked in CoverPalette) over the blurred cover.
     Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(
-                0f to Color(0x66000000),
-                0.45f to Color(0x80000000),
-                1f to Color(0xCC000000),
+                0f to Color(palette.top).copy(alpha = 0.62f),
+                0.5f to Color(palette.top).copy(alpha = 0.78f),
+                1f to Color(palette.bottom).copy(alpha = 0.94f),
             ),
         ),
     )
@@ -932,7 +967,10 @@ private fun NowPlayingPlayerCard(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
+    palette: ir.musictag.core.CoverPalette.Colors = ir.musictag.core.CoverPalette.fallback,
 ) {
+    val accent = Color(palette.accent)
+    val onAccent = Color(palette.onAccent)
     // Isolated from the lyrics tree: reading Playback.position here only
     // recomposes this card (the seek bar), not the line list.
     val resolvedPositionMs = positionMs ?: Playback.positionMs.value
@@ -953,11 +991,11 @@ private fun NowPlayingPlayerCard(
         } else if (blurred != null) {
             Image(blurred.asImageBitmap(), null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         }
-        Box(Modifier.matchParentSize().background(PlayerScrim))
+        Box(Modifier.matchParentSize().background(Color(palette.bottom).copy(alpha = 0.80f)))
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF2A2A2E)),
+                    Modifier.size(52.dp).sharedPlayer("np-cover").clip(RoundedCornerShape(10.dp)).background(Color(0xFF2A2A2E)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (cover != null) Image(cover, title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -1000,7 +1038,7 @@ private fun NowPlayingPlayerCard(
                         Modifier
                             .size(56.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
+                            .background(accent)
                             .clickable(onClick = onToggle),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1008,7 +1046,7 @@ private fun NowPlayingPlayerCard(
                         Icon(
                             icon,
                             stringResource(if (playing) R.string.player_pause else R.string.player_play),
-                            tint = Color.Black,
+                            tint = onAccent,
                             modifier = Modifier.size(32.dp),
                         )
                     }
@@ -1035,8 +1073,8 @@ private fun NowPlayingPlayerCard(
                     valueRange = range,
                     modifier = Modifier.fillMaxWidth().height(20.dp),
                     colors = SliderDefaults.colors(
-                        thumbColor = LyricWhite,
-                        activeTrackColor = LyricWhite,
+                        thumbColor = accent,
+                        activeTrackColor = accent,
                         inactiveTrackColor = LyricWhite.copy(alpha = 0.30f),
                     ),
                 )
@@ -1048,4 +1086,16 @@ private fun NowPlayingPlayerCard(
             }
         }
     }
+}
+
+/** androidx.palette swatches -> contrast-safe Now Playing colours (fallback when there is no cover). */
+fun coverPaletteOf(bmp: Bitmap?): ir.musictag.core.CoverPalette.Colors {
+    if (bmp == null) return ir.musictag.core.CoverPalette.fallback
+    return runCatching {
+        val p = androidx.palette.graphics.Palette.from(bmp).maximumColorCount(16).generate()
+        ir.musictag.core.CoverPalette.derive(
+            background = listOf(p.darkMutedSwatch?.rgb, p.darkVibrantSwatch?.rgb, p.dominantSwatch?.rgb, p.mutedSwatch?.rgb),
+            accent = listOf(p.vibrantSwatch?.rgb, p.lightVibrantSwatch?.rgb, p.dominantSwatch?.rgb, p.lightMutedSwatch?.rgb),
+        )
+    }.getOrDefault(ir.musictag.core.CoverPalette.fallback)
 }
