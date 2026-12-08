@@ -744,3 +744,12 @@ Fixes 1.48 closing right after launch.
 - **«Already fixed» badge:** shown as a compact green check icon only (the text remains the accessibility label), so song titles get the row width.
 
 Tests: `InsetsTest` (Robolectric, API 35, simulated 132 px status bar: the title moved from y 47 to y 179; bottom-nav labels end above the navigation bar; icon colour per theme).
+
+## 1.51 (versionCode 53)
+
+- **App colour (Settings › «رنگ برنامه» / App colour, next to the theme):** 12 preset swatches (violet = default, blue, teal, green, lime, amber, orange, red, pink, magenta, indigo, grey), «رنگ دلخواه» (custom: hue / saturation / brightness sliders, hex input, live preview of button + chip) and «از والپیپر» (Material You, Android 12+ only). The choice is saved and applied instantly without a restart; an invalid saved value falls back to violet (no regex is used to parse hex).
+- Only the controls change colour (buttons, chips, selected states, Fix button, bottom-nav indicator, switches, checkboxes, accent text such as «انتخاب همه», mini player / Now Playing fallback accent, home-screen widget accent). Backgrounds and surfaces keep their neutral colours (AMOLED stays pure black).
+- **Deep tones (dark / AMOLED), like the v2connect reference:** the default violet included, controls use a deep, desaturated tone of the chosen colour: filled buttons have a vertical accent gradient (tone ~41 → ~20 → ~17) with white text, secondary / outlined buttons are near-black (#131313), selected chips use a deep fill (tone ~20) with a bright accent stroke and text (tone ~67). Light theme uses a standard Material 3 scheme from the seed. Blue preset: button #325E95 → #122C4B (reference #3A6399 → #192B43).
+- **Metallic silver borders:** reusable `Modifier.metallicBorder(shape)` draws a 1.25 dp silver gradient outline (#E6E9ED → #9AA1AA → #5E646C → #C9CED4, light top-left to darker bottom-right). Applied to settings cards, the search box, dialogs, sheets / large dialogs, outlined and secondary buttons, unselected chips and the Fix button. Always neutral silver, independent of the accent. Dark / AMOLED only.
+
+Tests: `AccentColorTest` (invalid saved value → violet, manual hex parsing, blue deep tones vs reference, contrast for all presets); `Preview151ScreenshotTest` (library in violet / blue / green, colour section, custom colour dialog).

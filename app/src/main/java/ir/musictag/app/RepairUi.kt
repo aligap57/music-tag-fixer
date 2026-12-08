@@ -9,10 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,7 +52,7 @@ fun RepairDialogContent(
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val busy = phase == RepairManager.Phase.SCANNING || phase == RepairManager.Phase.REPAIRING || phase == RepairManager.Phase.READY
-    AlertDialog(
+    AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), 
         onDismissRequest = { if (!busy) onClose() },
         title = { Text(stringResource(R.string.repair_title)) },
         text = {
@@ -170,7 +169,7 @@ private fun Note(res: Int) {
 /** The one-time prompt shown after the update. */
 @Composable
 fun RepairPromptDialog(onRepair: () -> Unit, onLater: () -> Unit) {
-    AlertDialog(onDismissRequest = onLater,
+    AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = onLater,
         title = { Text(stringResource(R.string.repair_prompt_title)) },
         text = { Text(stringResource(R.string.repair_prompt_text)) },
         confirmButton = { Button(onClick = onRepair) { Text(stringResource(R.string.repair_button)) } },

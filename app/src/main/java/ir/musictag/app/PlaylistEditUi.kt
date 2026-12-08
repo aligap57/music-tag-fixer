@@ -39,7 +39,7 @@ fun AddToPlaylistDialog(vm: MainViewModel, ids: List<Long>, onDismiss: () -> Uni
     var newOpen by remember { mutableStateOf(false) }
     if (newOpen) { NewPlaylistDialog(vm, ids) { newOpen = false; onDismiss() }; return }
     val lists = vm.playerLists.value.filter { !it.unreadable }
-    AlertDialog(onDismissRequest = onDismiss,
+    AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = onDismiss,
         icon = { Icon(AppIcons.PlaylistAdd, null) },
         title = { Text(stringResource(R.string.playlist_choose)) },
         text = {
@@ -82,12 +82,12 @@ fun NewPlaylistDialog(vm: MainViewModel, ids: List<Long>, onDismiss: () -> Unit)
         onDismiss()
     }
     val needsPicker = remember { vm.newPlaylistNeedsPicker() }
-    AlertDialog(onDismissRequest = onDismiss,
+    AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.playlist_new)) },
         text = {
             Column {
                 OutlinedTextField(value = name, onValueChange = { name = it.take(100) }, singleLine = true,
-                    label = { Text(stringResource(R.string.playlist_name)) }, modifier = Modifier.fillMaxWidth())
+                    label = { Text(stringResource(R.string.playlist_name)) }, modifier = Modifier.fillMaxWidth().darkMetallicBorder(OutlinedTextFieldDefaults.shape))
                 if (needsPicker) Text(stringResource(R.string.playlist_new_where), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
@@ -103,10 +103,10 @@ fun NewPlaylistDialog(vm: MainViewModel, ids: List<Long>, onDismiss: () -> Unit)
 @Composable
 fun RenamePlaylistDialog(vm: MainViewModel, view: PlaylistView, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(view.name) }
-    AlertDialog(onDismissRequest = onDismiss,
+    AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.playlist_rename)) },
         text = { OutlinedTextField(value = name, onValueChange = { name = it.take(100) }, singleLine = true,
-            label = { Text(stringResource(R.string.playlist_name)) }, modifier = Modifier.fillMaxWidth()) },
+            label = { Text(stringResource(R.string.playlist_name)) }, modifier = Modifier.fillMaxWidth().darkMetallicBorder(OutlinedTextFieldDefaults.shape)) },
         confirmButton = { TextButton(enabled = name.isNotBlank() && name != view.name, onClick = { vm.renamePlaylist(view, name); onDismiss() }) {
             Text(stringResource(R.string.playlist_rename)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
@@ -114,7 +114,7 @@ fun RenamePlaylistDialog(vm: MainViewModel, view: PlaylistView, onDismiss: () ->
 
 @Composable
 fun DeletePlaylistDialog(vm: MainViewModel, view: PlaylistView, onDismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss,
+    AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.error) },
         title = { Text(stringResource(R.string.playlist_delete_title)) },
         text = { Text(stringResource(R.string.playlist_delete_text, view.fileName ?: view.name)) },
@@ -136,7 +136,7 @@ fun PlaylistEditor(vm: MainViewModel, view: PlaylistView, onClose: () -> Unit) {
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val haptic = LocalHapticFeedback.current
     BackHandler { if (dirty) confirmDiscard = true else onClose() }
-    if (confirmDiscard) AlertDialog(onDismissRequest = { confirmDiscard = false },
+    if (confirmDiscard) AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = { confirmDiscard = false },
         title = { Text(stringResource(R.string.playlist_discard_title)) },
         confirmButton = { TextButton(onClick = { confirmDiscard = false; onClose() }) { Text(stringResource(R.string.playlist_discard)) } },
         dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text(stringResource(R.string.cancel)) } })

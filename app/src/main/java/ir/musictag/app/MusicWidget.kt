@@ -90,6 +90,12 @@ object WidgetState {
         }
     }
 
+    /** 1.51: redraw the widget after the accent colour changed. */
+    fun refreshAccent(ctx: Context) {
+        val app = ctx.applicationContext
+        scope.launch { runCatching { MusicWidget().updateAll(app) } }
+    }
+
     fun clear(ctx: Context) {
         lastKey = null
         val app = ctx.applicationContext
@@ -119,6 +125,9 @@ class MusicWidget : GlanceAppWidget() {
     private fun WidgetContent(ctx: Context, st: WidgetState.State) {
         val white = ColorProvider(Color.White)
         val grey = ColorProvider(Color(0xFFB8B6C2))
+        val savedAccent = runCatching { Settings(ctx).accent }.getOrDefault(AccentColor.VIOLET)
+        val (accentC, onAccentC) = AccentColor.widgetAccent(ctx, savedAccent)
+        val accentCoverBg = AccentColor.roles(accentC, dark = true).primaryContainer
         val open = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(Playback.EXTRA_OPEN_NOW_PLAYING, st.hasMedia)
@@ -127,11 +136,11 @@ class MusicWidget : GlanceAppWidget() {
             GlanceModifier.fillMaxSize().background(Color(0xFF0E0E10)).cornerRadius(24.dp).padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(GlanceModifier.size(52.dp).cornerRadius(12.dp).background(Color(0xFF2A2152)).clickable(actionStartActivity(open)),
+            Box(GlanceModifier.size(52.dp).cornerRadius(12.dp).background(Color(accentCoverBg)).clickable(actionStartActivity(open)),
                 contentAlignment = Alignment.Center) {
                 if (st.cover != null) Image(ImageProvider(st.cover), ctx.getString(R.string.widget_name), GlanceModifier.fillMaxSize(),
                     contentScale = ContentScale.Crop)
-                else Image(ImageProvider(R.drawable.ic_w_music), null, GlanceModifier.size(26.dp), colorFilter = ColorFilter.tint(ColorProvider(Color(0xFFB9A8FF))))
+                else Image(ImageProvider(R.drawable.ic_w_music), null, GlanceModifier.size(26.dp), colorFilter = ColorFilter.tint(ColorProvider(Color(accentC))))
             }
             Spacer(GlanceModifier.width(10.dp))
             Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(open))) {
@@ -139,21 +148,23 @@ class MusicWidget : GlanceAppWidget() {
                     style = TextStyle(color = white, fontSize = 14.sp, fontWeight = FontWeight.Bold))
                 if (st.artist.isNotBlank()) Text(st.artist, maxLines = 1, style = TextStyle(color = grey, fontSize = 12.sp))
             }
-            WidgetButton(R.drawable.ic_w_prev, ctx.getString(R.string.player_prev), "prev", 36)
+            WidgetButton(R.drawable.ic_w_prev, ctx.getString(R.string.player_prev), "prev", 36, accent = accentC)
             WidgetButton(if (st.playing) R.drawable.ic_w_pause else R.drawable.ic_w_play,
-                ctx.getString(if (st.playing) R.string.player_pause else R.string.player_play), "toggle", 44, filled = true)
-            WidgetButton(R.drawable.ic_w_next, ctx.getString(R.string.player_next), "next", 36)
+                ctx.getString(if (st.playing) R.string.player_pause else R.string.player_play), "toggle", 44, filled = true,
+                accent = accentC, onAccent = onAccentC)
+            WidgetButton(R.drawable.ic_w_next, ctx.getString(R.string.player_next), "next", 36, accent = accentC)
         }
     }
 
     @Composable
-    private fun WidgetButton(icon: Int, label: String, cmd: String, size: Int, filled: Boolean = false) {
+    private fun WidgetButton(icon: Int, label: String, cmd: String, size: Int, filled: Boolean = false,
+                             accent: Int = 0xFFB9A8FF.toInt(), onAccent: Int = 0xFF1C1145.toInt()) {
         Box(GlanceModifier.size(size.dp).cornerRadius((size / 2).dp)
-            .background(if (filled) Color(0xFFB9A8FF) else Color.Transparent)
+            .background(if (filled) Color(accent) else Color.Transparent)
             .clickable(actionRunCallback<WidgetAction>(actionParametersOf(WidgetAction.CMD to cmd))),
             contentAlignment = Alignment.Center) {
             Image(ImageProvider(icon), label, GlanceModifier.size(if (filled) 26.dp else 24.dp),
-                colorFilter = ColorFilter.tint(ColorProvider(if (filled) Color(0xFF1C1145) else Color.White)))
+                colorFilter = ColorFilter.tint(ColorProvider(if (filled) Color(onAccent) else Color.White)))
         }
     }
 }

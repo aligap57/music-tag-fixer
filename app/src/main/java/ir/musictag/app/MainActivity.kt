@@ -90,7 +90,7 @@ class MainActivity : AppCompatActivity() {
                 if (keep) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
-            AppTheme(vm.theme.value) {
+            AppTheme(vm.theme.value, vm.accent.value) {
                 if (!hasPermission) PermissionScreen { requestPermissions() }
                 else AppShell(vm)
             }

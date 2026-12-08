@@ -174,7 +174,7 @@ fun MainScreen(vm: MainViewModel) {
         },
         bottomBar = {
             Column {
-            Surface(tonalElevation = 0.dp, shadowElevation = 0.dp, color = MaterialTheme.colorScheme.surfaceContainerLow,
+            Surface(modifier = Modifier.darkMetallicBorder(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)), tonalElevation = 0.dp, shadowElevation = 0.dp, color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
                     if (vm.traceRunning.value) {
@@ -387,7 +387,7 @@ fun MainScreen(vm: MainViewModel) {
                 shape = RoundedCornerShape(28.dp),
                 colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedBorderColor = Color.Transparent),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp))
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).darkMetallicBorder(RoundedCornerShape(28.dp)))
             Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = filter == BrowseState.FILTER_ALL, onClick = { browse.setFilter(BrowseState.FILTER_ALL) }, label = { Text(stringResource(R.string.filter_all)) })
@@ -463,7 +463,7 @@ fun MainScreen(vm: MainViewModel) {
                 TextButton(onClick = { confirmClear = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
                     Text(stringResource(R.string.remove_check_it_marks, visible.size))
                 }
-                if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
+                if (confirmClear) AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = { confirmClear = false },
                     title = { Text(stringResource(R.string.remove_check_it_marks_title)) },
                     text = { Text(stringResource(R.string.remove_check_it_marks_text, visible.size)) },
                     confirmButton = { TextButton(onClick = { vm.clearCheckItMarks(visible); confirmClear = false }) {
@@ -475,7 +475,7 @@ fun MainScreen(vm: MainViewModel) {
                 FilledTonalButton(onClick = { confirmClear = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
                     Text(stringResource(R.string.remove_rejected_marks, visible.size))
                 }
-                if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
+                if (confirmClear) AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = { confirmClear = false },
                     title = { Text(stringResource(R.string.remove_rejected_marks_title)) },
                     text = { Text(stringResource(R.string.remove_rejected_marks_text, visible.size)) },
                     confirmButton = { TextButton(onClick = { vm.clearRejectedMarks(visible); confirmClear = false }) {
@@ -494,7 +494,7 @@ fun MainScreen(vm: MainViewModel) {
                     }
                 }
                 confirmBulk?.let { accept ->
-                    AlertDialog(onDismissRequest = { confirmBulk = null },
+                    AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = { confirmBulk = null },
                         title = { Text(stringResource(if (accept) R.string.review_accept_all_title else R.string.review_reject_all_title)) },
                         text = { Text(stringResource(if (accept) R.string.review_accept_all_text else R.string.review_reject_all_text, visible.size)) },
                         confirmButton = { TextButton(onClick = {
@@ -586,7 +586,7 @@ fun MainScreen(vm: MainViewModel) {
     if (browse.traceOpen.value) TraceResultsDialog(vm, songs.filter { it.id in probableIds }) { browse.setTraceOpen(false) }
     SongOverlays(vm, playQueue = visible)
     if (showLrcNotFound) {
-        AlertDialog(
+        AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), 
             onDismissRequest = { showLrcNotFound = false },
             title = { Text(stringResource(R.string.lyrics_not_found_title)) },
             text = {
@@ -823,7 +823,7 @@ private fun traitLabel(t: ir.musictag.core.LegacyTrace.Trait): String = stringRe
 private fun TraceResultsDialog(vm: MainViewModel, list: List<Song>, onDismiss: () -> Unit) {
     val busy = vm.legacyBusy.value
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.94f).safeDrawingPadding().fillMaxHeight(0.88f), shape = RoundedCornerShape(16.dp)) {
+        Surface(Modifier.fillMaxWidth(0.94f).safeDrawingPadding().fillMaxHeight(0.88f).darkMetallicBorder(RoundedCornerShape(16.dp)), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.trace_results_title, list.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
@@ -909,7 +909,7 @@ fun ReviewContent(
     onReject: () -> Unit, onAccept: () -> Unit, onAcceptFileTitle: () -> Unit, onEditTags: () -> Unit, onCancel: () -> Unit,
 ) {
     val proposed = entry.candidates.getOrNull(idx)
-    Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
+    Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f).darkMetallicBorder(RoundedCornerShape(16.dp)), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1008,7 +1008,7 @@ fun ReviewReasonCard(reason: String) {
             ir.musictag.core.ReviewReason.Kind.AUDIT -> stringResource(R.string.reason_audit)
         }
     }
-    Surface(color = warnColor.copy(alpha = 0.12f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = warnColor.copy(alpha = 0.12f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().darkMetallicBorder(RoundedCornerShape(10.dp))) {
         Column(Modifier.padding(10.dp)) {
             if (flags != null) Text(stringResource(R.string.reason_title), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
             for (l in lines) Row(Modifier.padding(top = 4.dp)) {
@@ -1022,7 +1022,7 @@ fun ReviewReasonCard(reason: String) {
 /** Progress and result of "Check suspicious songs". */
 @Composable
 fun SuspectDialog(state: MainViewModel.SuspectState, onStop: () -> Unit, onShow: () -> Unit, onClose: () -> Unit) {
-    AlertDialog(onDismissRequest = { if (state.finished) onClose() },
+    AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = { if (state.finished) onClose() },
         title = { Text(stringResource(R.string.suspect_title)) },
         text = {
             Column {
@@ -1131,6 +1131,9 @@ internal fun SettingsContent(vm: MainViewModel, onDismiss: () -> Unit) {
                     RadioRow(stringResource(res), vm.theme.value == mode) { vm.setTheme(mode) }
                 }
                 Text(stringResource(R.string.theme_auto_hint), style = MaterialTheme.typography.bodySmall, color = mutedColor)
+                Spacer(Modifier.height(12.dp))
+                // 1.51: app colour (accent of the controls)
+                AccentSettingsSection(vm)
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -1300,7 +1303,7 @@ internal fun SettingsContent(vm: MainViewModel, onDismiss: () -> Unit) {
 /** Rounded settings group on a raised surface. */
 @Composable
 internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().darkMetallicBorder(MaterialTheme.shapes.large)) {
         Column(Modifier.padding(16.dp), content = content)
     }
 }
@@ -1309,13 +1312,13 @@ internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun AdRulesDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(vm.adRules.value.joinToString("\n")) }
-    AlertDialog(onDismissRequest = onDismiss,
+    AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ad_rules_title)) },
         text = {
             Column {
                 Text(stringResource(R.string.ad_rules_hint), style = MaterialTheme.typography.bodySmall, color = mutedColor)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 360.dp),
+                OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 360.dp).darkMetallicBorder(OutlinedTextFieldDefaults.shape),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
                 TextButton(onClick = { text = ir.musictag.core.AdStripper.DEFAULT_RULES.joinToString("\n") }) { Text(stringResource(R.string.ad_rules_reset)) }
             }
@@ -1380,7 +1383,7 @@ private fun SongDetailDialog(song: Song, status: SongStatus?, player: TracklistP
     val fileLyrics = if (lyricsState?.hasSynced == true) lyricsState?.editorText else lyricsState?.plain
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         run {
-            Surface(Modifier.fillMaxWidth(0.94f).safeDrawingPadding().fillMaxHeight(0.88f), shape = RoundedCornerShape(16.dp)) {
+            Surface(Modifier.fillMaxWidth(0.94f).safeDrawingPadding().fillMaxHeight(0.88f).darkMetallicBorder(RoundedCornerShape(16.dp)), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
                     val done = status as? SongStatus.Done
                     val info = done?.info
@@ -1550,7 +1553,7 @@ private fun KeyField(label: String, value: String, secret: Boolean = true, onCha
         value = value, onValueChange = onChange, singleLine = true, label = { Text(label) },
         visualTransformation = if (secret && value.isNotEmpty()) androidx.compose.ui.text.input.PasswordVisualTransformation()
             else androidx.compose.ui.text.input.VisualTransformation.None,
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).darkMetallicBorder(OutlinedTextFieldDefaults.shape),
     )
 }
 
@@ -1594,14 +1597,14 @@ private fun LyricsEditorDialog(vm: MainViewModel, song: Song, onDismiss: () -> U
     val busy = vm.lyricsBusy.value
     val isLrc = remember(text) { ir.musictag.core.Lyrics.isLrc(text) }
     Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
+        Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f).darkMetallicBorder(RoundedCornerShape(16.dp)), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.edit_lyrics), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(song.title ?: song.displayName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(song.artist?.takeIf { it != "<unknown>" } ?: "", style = MaterialTheme.typography.bodySmall, color = mutedColor, maxLines = 1)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = text, onValueChange = { text = it }, enabled = loaded && !busy,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    modifier = Modifier.fillMaxWidth().weight(1f).darkMetallicBorder(OutlinedTextFieldDefaults.shape),
                     // Content direction: Persian lines right-to-left, Latin lines left-to-right.
                     textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                     placeholder = { Text(stringResource(if (loaded) R.string.lyrics_editor_hint else R.string.loading)) })
@@ -1708,7 +1711,7 @@ private fun LyricsConvertButtons(vm: MainViewModel, song: Song, state: ir.musict
 private fun LrcPreviewDialog(lrc: String, busy: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit,
                              titleRes: Int = R.string.lyrics_lrc_preview_title, captionRes: Int? = null) {
     Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
+        Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f).darkMetallicBorder(RoundedCornerShape(16.dp)), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 Text(stringResource(titleRes), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 if (captionRes != null) {
@@ -1762,14 +1765,14 @@ internal fun TagEditorDialog(vm: MainViewModel, song: Song, onDismiss: () -> Uni
     }
     val busy = vm.tagsBusy.value
     Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
+        Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f).darkMetallicBorder(RoundedCornerShape(16.dp)), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.edit_tags), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(song.displayName, style = MaterialTheme.typography.bodySmall, color = mutedColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = title, onValueChange = { title = it }, enabled = loaded && !busy,
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        modifier = Modifier.fillMaxWidth().darkMetallicBorder(OutlinedTextFieldDefaults.shape), singleLine = true,
                         label = { Text(stringResource(R.string.label_title)) })
                     TextButton(
                         onClick = {
@@ -1778,22 +1781,22 @@ internal fun TagEditorDialog(vm: MainViewModel, song: Song, onDismiss: () -> Uni
                         enabled = loaded && !busy,
                     ) { Text(stringResource(R.string.title_from_filename)) }
                     OutlinedTextField(value = artist, onValueChange = { artist = it }, enabled = loaded && !busy,
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        modifier = Modifier.fillMaxWidth().darkMetallicBorder(OutlinedTextFieldDefaults.shape), singleLine = true,
                         label = { Text(stringResource(R.string.label_artist)) })
                     OutlinedTextField(value = album, onValueChange = { album = it }, enabled = loaded && !busy,
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        modifier = Modifier.fillMaxWidth().darkMetallicBorder(OutlinedTextFieldDefaults.shape), singleLine = true,
                         label = { Text(stringResource(R.string.label_album)) })
                     OutlinedTextField(value = albumArtist, onValueChange = { albumArtist = it }, enabled = loaded && !busy,
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        modifier = Modifier.fillMaxWidth().darkMetallicBorder(OutlinedTextFieldDefaults.shape), singleLine = true,
                         label = { Text(stringResource(R.string.label_album_artist)) })
                     OutlinedTextField(value = year, onValueChange = { year = it }, enabled = loaded && !busy,
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        modifier = Modifier.fillMaxWidth().darkMetallicBorder(OutlinedTextFieldDefaults.shape), singleLine = true,
                         label = { Text(stringResource(R.string.label_year)) })
                     OutlinedTextField(value = genre, onValueChange = { genre = it }, enabled = loaded && !busy,
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        modifier = Modifier.fillMaxWidth().darkMetallicBorder(OutlinedTextFieldDefaults.shape), singleLine = true,
                         label = { Text(stringResource(R.string.label_genre)) })
                     OutlinedTextField(value = track, onValueChange = { track = it }, enabled = loaded && !busy,
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        modifier = Modifier.fillMaxWidth().darkMetallicBorder(OutlinedTextFieldDefaults.shape), singleLine = true,
                         label = { Text(stringResource(R.string.label_track)) })
                 }
                 Spacer(Modifier.height(8.dp))

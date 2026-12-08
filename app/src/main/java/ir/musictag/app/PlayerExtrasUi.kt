@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
 fun SleepTimerDialog(onDismiss: () -> Unit) {
     var custom by remember { mutableStateOf("") }
     val active = Playback.sleepMode.value
-    AlertDialog(onDismissRequest = onDismiss,
+    AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = onDismiss,
         icon = { Icon(AppIcons.Bedtime, null) },
         title = { Text(stringResource(R.string.sleep_timer)) },
         text = {
@@ -48,7 +48,7 @@ fun SleepTimerDialog(onDismiss: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(value = custom, onValueChange = { v -> custom = v.filter { it.isDigit() }.take(3) },
                         label = { Text(stringResource(R.string.sleep_custom_minutes)) }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f).darkMetallicBorder(OutlinedTextFieldDefaults.shape))
                     Spacer(Modifier.width(8.dp))
                     val n = custom.toIntOrNull()
                     FilledTonalButton(enabled = n != null && n in SleepTimer.MIN_CUSTOM..SleepTimer.MAX_CUSTOM,
@@ -78,7 +78,7 @@ fun EqualizerDialog(onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { AudioFx.load(ctx) }
     val gains = AudioFx.gainsDb.value
     val (minDb, maxDb) = AudioFx.rangeDb.value
-    AlertDialog(onDismissRequest = onDismiss,
+    AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = onDismiss,
         icon = { Icon(AppIcons.Equalizer, null) },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {

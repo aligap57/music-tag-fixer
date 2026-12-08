@@ -63,6 +63,10 @@ class Settings(context: Context) {
         get() = runCatching { ThemeMode.valueOf(prefs.getString("theme", "AUTO")!!) }.getOrDefault(ThemeMode.AUTO)
         set(v) { prefs.edit().putString("theme", v.name).apply() }
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    /** 1.51: accent colour of the controls: "violet" | preset id | "custom:#RRGGBB" | "wallpaper". */
+    var accent: String
+        get() = AccentColor.normalize(runCatching { prefs.getString("accent", AccentColor.VIOLET) }.getOrNull())
+        set(v) { prefs.edit().putString("accent", AccentColor.normalize(v)).apply() }
     var writeLyrics: Boolean
         get() = prefs.getBoolean("lyrics", true)
         set(v) { prefs.edit().putBoolean("lyrics", v).apply() }
@@ -334,6 +338,13 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
         if (targets.isNotEmpty()) translateLyricsBulk(targets, LyricsTranslateManager.Mode.TRANSLATE)
     }
     fun setTheme(v: ThemeMode) { theme.value = v; settings.theme = v; applyNightMode(v) }
+
+    val accent = mutableStateOf(settings.accent)
+    fun setAccent(v: String) {
+        val n = AccentColor.normalize(v)
+        accent.value = n; settings.accent = n
+        runCatching { WidgetState.refreshAccent(getApplication()) }
+    }
 
     fun reload() {
         loading.value = true

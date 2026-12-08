@@ -13,6 +13,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -53,8 +54,13 @@ fun schemeFor(mode: ThemeMode, systemDark: Boolean) = when (mode) {
 }
 
 @Composable
-fun AppTheme(mode: ThemeMode, content: @Composable () -> Unit) {
-    val colors = schemeFor(mode, isSystemInDarkTheme())
+fun AppTheme(mode: ThemeMode, accent: String = AccentColor.VIOLET, content: @Composable () -> Unit) {
+    val base = schemeFor(mode, isSystemInDarkTheme())
+    val dark0 = base !== WhiteColors
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // 1.51: only the accent roles change; backgrounds / surfaces stay the theme's neutral ones.
+    val colors = remember(base, accent, dark0) { AccentColor.apply(ctx, base, dark0, accent) }
+    val tones = remember(accent, dark0) { AccentColor.tonesFor(ctx, dark0, accent) }
     val dark = colors !== WhiteColors
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -70,6 +76,8 @@ fun AppTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         }
     }
     MaterialTheme(colorScheme = colors, typography = AppTypography, shapes = AppShapes) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
+        androidx.compose.runtime.CompositionLocalProvider(AccentColor.LocalAccentTones provides tones) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
+        }
     }
 }

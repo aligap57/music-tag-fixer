@@ -70,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
@@ -174,7 +175,7 @@ fun MiniPlayerBarContent(
         color = scheme.surfaceContainerHigh,
         shape = RoundedCornerShape(18.dp),
         modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).sharedPlayer("np-container", bounds = true)
-            .clip(RoundedCornerShape(18.dp)).clickable(onClick = onOpen),
+            .clip(RoundedCornerShape(18.dp)).clickable(onClick = onOpen).darkMetallicBorder(RoundedCornerShape(18.dp)),
     ) {
         Column {
             Row(
@@ -301,6 +302,10 @@ fun NowPlayingScreen() {
     LaunchedEffect(androidCover) {
         palette = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { coverPaletteOf(androidCover) }
     }
+    // 1.51: when the cover has no usable palette, the Now Playing accent follows the app's accent colour.
+    val themePrimary = MaterialTheme.colorScheme.primary.toArgb()
+    val themeOnPrimary = MaterialTheme.colorScheme.onPrimary.toArgb()
+    val shownPalette = if (palette.fromCover) palette else palette.copy(accent = themePrimary, onAccent = themeOnPrimary)
     var sleepOpen by remember { mutableStateOf(false) }
     var eqOpen by remember { mutableStateOf(false) }
     if (sleepOpen) SleepTimerDialog { sleepOpen = false }
@@ -309,7 +314,7 @@ fun NowPlayingScreen() {
     val lyricsFontSp = vm.lyricsFontSp.value
     val lyricsOffsetMs = vm.lyricsOffsetMs.value
     NowPlayingContent(
-        palette = palette,
+        palette = shownPalette,
         sleepLabel = if (sleepOn) ir.musictag.core.SleepTimer.label(Playback.sleepRemainingMs.value) else null,
         onSleep = { sleepOpen = true },
         onEqualizer = { eqOpen = true },
@@ -832,7 +837,7 @@ private fun LyricsViewport(
             contentColor = LyricWhite,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp),
+                .padding(bottom = 12.dp).darkMetallicBorder(RoundedCornerShape(20.dp)),
         ) {
             Text(
                 stringResource(R.string.lyrics_back_to_current),

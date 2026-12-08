@@ -32,7 +32,7 @@ fun LibraryToolsScreen(vm: MainViewModel) {
     val (done, total) = vm.toolsProgress.value
     LaunchedEffect(Unit) { if (vm.toolsDupes.value == null && !busy) vm.findDuplicates(false) }
     confirmDelete?.let { s ->
-        AlertDialog(onDismissRequest = { confirmDelete = null },
+        AlertDialog(modifier = Modifier.darkMetallicBorder(AlertDialogDefaults.shape), onDismissRequest = { confirmDelete = null },
             icon = { Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.error) },
             title = { Text(stringResource(R.string.tools_delete_title)) },
             text = { Text(stringResource(R.string.tools_delete_text, s.path ?: s.displayName)) },
@@ -85,7 +85,7 @@ fun LibraryToolsScreen(vm: MainViewModel) {
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(groups, key = { g -> g.joinToString(",") { it.id.toString() } }) { g ->
-                                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                                Surface(modifier = Modifier.darkMetallicBorder(MaterialTheme.shapes.large), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                                     Column(Modifier.padding(vertical = 6.dp)) {
                                         for (s in g) ToolSongRow(vm, s, exactBadge = s.id in vm.toolsExactIds.value, showDetails = true,
                                             onDelete = { confirmDelete = s })
