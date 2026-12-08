@@ -27,3 +27,8 @@ app/src/test/resources/**/*.s16
 desktop/packaging/**/ffmpeg
 desktop/packaging/**/*.gz
 *.dmg
+
+# downloaded by :desktop:downloadMacFfmpeg (CI fetches it)
+desktop/packaging/macos/ffmpeg
+desktop/packaging/macos/ffmpeg-LICENSE.txt
+desktop/packaging/macos/*.gz

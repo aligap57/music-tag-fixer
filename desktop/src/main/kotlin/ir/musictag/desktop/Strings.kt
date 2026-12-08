@@ -1,66 +1,345 @@
 package ir.musictag.desktop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+enum class Lang(val code: String) { EN("en"), FA("fa") }
+
+/** UI language (English by default, Persian optional; Settings > Appearance). Compose state, so a change redraws. */
+object I18n {
+    var lang by mutableStateOf(Lang.EN)
+}
+
+private fun t(en: String, fa: String): String = if (I18n.lang == Lang.FA) fa else en
+
+/** Every UI string in English and Persian. Getters read [I18n.lang]. */
+@Suppress("MemberVisibilityCanBePrivate")
 object S {
-    const val appName = "Music Tag Fixer"
-    const val pickFolder = "Choose folder"
-    const val addFiles = "Add files"
-    const val start = "Start"
-    const val stop = "Stop"
-    const val settings = "Settings"
-    const val apply = "Apply changes"
-    const val applyOne = "Apply"
-    const val dropHint = "Drop a folder or music files here, or click to choose a folder."
-    const val formats = "Supported formats: mp3, m4a and flac"
-    const val noSongs = "No songs found in this folder."
-    const val songsCount = "songs"
-    const val identifying = "Identifying…"
-    const val enriching = "Getting album, cover and lyrics…"
-    const val confirming = "Double-checking with Shazam…"
-    const val writing = "Writing tags…"
-    const val done = "Fixed"
-    const val notFound = "Not found"
-    const val error = "Error"
-    const val queued = "Queued"
-    const val review = "Needs review"
-    const val checkIt = "Check it (file is very long)"
-    const val probablyMix = "Probably a mix or podcast"
-    const val stopped = "Stopped"
-    const val waitingManual = "Waiting per speed setting, next request in %s"
-    const val waitingAuto = "Pacing Shazam requests, next request in %s"
-    const val waitingLimit = "Shazam rate limit (429): pausing, next request in %s"
-    const val waitingTransient = "Temporary Shazam error, retrying in %s"
-    const val writeLyrics = "Save lyrics"
-    const val lrcInField = "Also write synced lyrics into the lyrics field (m4a / flac only; mp3 keeps plain lyrics + SYLT)"
-    const val shazamSpeed = "Shazam speed"
-    const val auto = "Automatic"
-    const val manual = "Manual"
-    const val requests = "Requests per window"
-    const val windowSec = "Window (seconds)"
-    const val gapSec = "Minimum gap between requests (seconds)"
-    const val aboutRate = "About %s requests per minute"
-    const val close = "Close"
-    const val keys = "Extra recognition service keys (optional)"
-    const val acoustid = "AcoustID"
-    const val audd = "AudD"
-    const val acrHost = "ACRCloud host"
-    const val acrKey = "ACRCloud key"
-    const val acrSecret = "ACRCloud secret"
-    const val fullScanLong = "Fully scan long files"
-    const val current = "Current"
-    const val proposed = "Proposed"
-    const val lyrics = "Lyrics"
-    const val lyricsNone = "No lyrics found."
-    const val synced = "Synced"
-    const val source = "Source"
-    const val ffmpegMissing = "The audio decoder (ffmpeg) was not found. Open the app from the Mac installer (dmg), or install ffmpeg."
-    const val ffmpegBroken = "The audio decoder (ffmpeg) could not run: %2\$s. Path: %1\$s. Try: xattr -cr \"/Applications/Music Tag Fixer.app\" in Terminal, then reopen the app."
-    const val runFailed = "Processing stopped because of an error: %s"
-    const val ready = "Ready. Select a song to see its details."
-    const val doneOf = "Fixed: %d of %d"
-    const val folder = "Folder"
-    const val fieldTitle = "Title"
-    const val fieldArtist = "Artist"
-    const val fieldAlbum = "Album"
-    const val fieldYear = "Year"
-    const val fieldGenre = "Genre"
+    val appName get() = t("Music Tag Fixer", "Music Tag Fixer")
+    val forMac get() = t("for Mac", "نسخه‌ی مک")
+    val library get() = t("Library", "کتابخانه")
+    val player get() = t("Player", "پلیر")
+    val playlists get() = t("Playlists", "پلی‌لیست‌ها")
+    val tools get() = t("Tools", "ابزارها")
+    val settings get() = t("Settings", "تنظیمات")
+
+    // library
+    val welcomeTitle get() = t("Choose your music folder", "پوشه‌ی آهنگ‌هات رو انتخاب کن")
+    val pickFolder get() = t("Choose folder", "انتخاب پوشه")
+    val addFolder get() = t("Add music folder…", "افزودن پوشه‌ی آهنگ…")
+    val addFiles get() = t("Add files…", "افزودن فایل…")
+    val dropHint get() = t("Drop a folder or music files here, or choose a folder.", "یه پوشه یا فایل آهنگ رو اینجا بکش، یا یه پوشه انتخاب کن.")
+    val formats get() = t("Supported formats: mp3, m4a and flac", "فرمت‌ها: mp3، m4a و flac")
+    val noSongs get() = t("No songs here", "آهنگی اینجا نیست")
+    val loading get() = t("Loading…", "در حال بارگذاری…")
+    val loadingSongs get() = t("Reading tags: %d of %d", "خواندن تگ‌ها: %d از %d")
+    val songsInFolders get() = t("%d songs in %d folders", "%d آهنگ در %d پوشه")
+    val search get() = t("Search title, artist, album, file", "جستجوی اسم، خواننده، آلبوم، فایل")
+    val clear get() = t("Clear", "پاک کردن")
+    val stop get() = t("Stop", "توقف")
+    val fixSelected get() = t("Fix selected (%d)", "درست کردن انتخاب‌شده‌ها (%d)")
+    val fixAll get() = t("Fix all (%d)", "درست کردن همه (%d)")
+    val more get() = t("More", "بیشتر")
+    val rescan get() = t("Rescan", "اسکن دوباره")
+    val playSelection get() = t("Play selected / visible", "پخش انتخاب‌شده‌ها / فهرست")
+    val addToQueue get() = t("Add to queue", "افزودن به صف پخش")
+    val addToPlaylist get() = t("Add to playlist…", "افزودن به پلی‌لیست…")
+    val newPlaylistFromSelection get() = t("New playlist from selection…", "پلی‌لیست جدید از انتخاب‌شده‌ها…")
+    val fullScanSelected get() = t("Full scan selected (tracklist)", "اسکن کامل انتخاب‌شده‌ها (ترک‌لیست)")
+    val cleanAdsIn get() = t("Remove site ads from tags (%d)", "پاک کردن تبلیغ سایت‌ها از تگ‌ها (%d)")
+    val selectAllVisible get() = t("Select all visible", "انتخاب همه‌ی فهرست")
+    val clearSelection get() = t("Clear selection", "لغو انتخاب")
+    val selectedCount get() = t("%d selected", "%d انتخاب شده")
+    val filterAll get() = t("All", "همه")
+    val filterMissing get() = t("Missing info", "بدون اطلاعات")
+    val filterFixed get() = t("Already fixed", "درست‌شده")
+    val filterPlaylists get() = t("Playlists", "پلی‌لیست‌ها")
+    val filterReview get() = t("Needs review (%d)", "نیاز به بررسی (%d)")
+    val alreadyFixed get() = t("Already fixed", "قبلاً درست شده")
+    val tabInfo get() = t("Info", "اطلاعات")
+    val tabTags get() = t("Tags", "تگ‌ها")
+    val tabLyrics get() = t("Lyrics", "متن")
+    val fixedOn get() = t("Fixed on %s (source: %s)", "درست‌شده در %s (منبع: %s)")
+    val play get() = t("Play", "پخش")
+    val pause get() = t("Pause", "مکث")
+    val next get() = t("Next", "بعدی")
+    val previous get() = t("Previous", "قبلی")
+    val fix get() = t("Fix", "درست کن")
+    val fixAgain get() = t("Fix again", "دوباره درست کن")
+    val fullScan get() = t("Full scan", "اسکن کامل")
+    val cleanAds get() = t("Remove site ads", "پاک کردن تبلیغ سایت‌ها")
+    val showInFinder get() = t("Show in Finder", "نمایش در Finder")
+    val clearRejected get() = t("Remove “rejected” mark", "برداشتن علامت «رد شده»")
+    val reviewTitle get() = t("Needs review", "نیاز به بررسی")
+    val reviewWhy get() = t("Why: %s", "علت: %s")
+    val current get() = t("Current", "فعلی")
+    val proposed get() = t("Proposed", "پیشنهادی")
+    val source get() = t("Source", "منبع")
+    val accept get() = t("Use this", "همین رو بنویس")
+    val rejectKeep get() = t("Reject (keep the file as it is)", "رد کن (فایل دست نخوره)")
+    val rejected get() = t("Rejected", "رد شده")
+
+    // statuses
+    val queued get() = t("Queued", "در صف")
+    val identifying get() = t("Identifying…", "در حال شناسایی…")
+    val enriching get() = t("Getting album, cover and lyrics…", "گرفتن آلبوم، کاور و متن…")
+    val confirming get() = t("Double-checking…", "بررسی دوباره…")
+    val writing get() = t("Writing tags…", "نوشتن تگ‌ها…")
+    val done get() = t("Fixed", "درست شد")
+    val notFound get() = t("Not found", "پیدا نشد")
+    val error get() = t("Error", "خطا")
+    val review get() = t("Needs review", "نیاز به بررسی")
+    val checkIt get() = t("Check it (file is very long)", "بررسی کن (فایل خیلی طولانیه)")
+    val checkItShort get() = t("Check it", "بررسی کن")
+    val probablyMix get() = t("Probably a mix or podcast", "احتمالاً میکس یا پادکسته")
+    val stopped get() = t("Stopped", "متوقف شد")
+    val fixing get() = t("Fixing %d / %d", "درست کردن %d از %d")
+    val fullScanProgress get() = t("Full scan: %d / %d samples", "اسکن کامل: %d از %d نمونه")
+    val fullScanDone get() = t("Tracklist written (%d tracks)", "ترک‌لیست نوشته شد (%d آهنگ)")
+    val noDuration get() = t("Could not read the length of the file", "طول فایل خوانده نشد")
+    val waitingManual get() = t("Waiting per speed setting, next request in %s", "صبر طبق تنظیم سرعت، درخواست بعدی تا %s")
+    val waitingAuto get() = t("Pacing Shazam requests, next request in %s", "فاصله‌گذاری درخواست‌های Shazam، بعدی تا %s")
+    val waitingLimit get() = t("Shazam rate limit (429): pausing, next request in %s", "محدودیت Shazam ‏(429): مکث، درخواست بعدی تا %s")
+    val waitingTransient get() = t("Temporary Shazam error, retrying in %s", "خطای موقت Shazam، تلاش دوباره تا %s")
+    val doneOf get() = t("Fixed: %d of %d", "درست شد: %d از %d")
+    val runFailed get() = t("Processing stopped because of an error: %s", "پردازش به‌خاطر خطا متوقف شد: %s")
+    val ffmpegMissing get() = t("The audio decoder (ffmpeg) was not found. Open the app from the Mac installer (dmg), or install ffmpeg.",
+        "رمزگشای صدا (ffmpeg) پیدا نشد. برنامه رو از فایل نصب مک (dmg) باز کن یا ffmpeg رو نصب کن.")
+    val ffmpegBroken get() = t("The audio decoder (ffmpeg) could not run: %2\$s. Path: %1\$s. Try: xattr -cr \"/Applications/Music Tag Fixer.app\" in Terminal, then reopen the app.",
+        "رمزگشای صدا (ffmpeg) اجرا نشد: %2\$s. مسیر: %1\$s. توی ترمینال بزن: xattr -cr \"/Applications/Music Tag Fixer.app\" و برنامه رو دوباره باز کن.")
+    val playFailed get() = t("This file could not be played.", "این فایل پخش نشد.")
+    val loadFailed get() = t("Could not read the music folder", "پوشه‌ی آهنگ‌ها خوانده نشد")
+
+    // tags / cover
+    val fieldTitle get() = t("Title", "اسم آهنگ")
+    val fieldArtist get() = t("Artist", "خواننده")
+    val fieldAlbum get() = t("Album", "آلبوم")
+    val fieldAlbumArtist get() = t("Album artist", "خواننده‌ی آلبوم")
+    val fieldYear get() = t("Year", "سال")
+    val fieldGenre get() = t("Genre", "سبک")
+    val fieldTrack get() = t("Track", "شماره‌ی ترک")
+    val save get() = t("Save", "ذخیره")
+    val saved get() = t("Saved", "ذخیره شد")
+    val revert get() = t("Undo changes", "برگرداندن تغییرات")
+    val tagsSaved get() = t("Tags saved", "تگ‌ها ذخیره شد")
+    val tagsHint get() = t("Only these fields are written; cover, lyrics and chapters stay as they are. Blank = remove.",
+        "فقط همین فیلدها نوشته می‌شن؛ کاور، متن و فصل‌ها دست نمی‌خورن. خالی = حذف.")
+    val removeAdsFromFields get() = t("Remove site ads", "پاک کردن تبلیغ سایت‌ها")
+    val changeCover get() = t("Change cover…", "تغییر کاور…")
+    val removeCover get() = t("Remove cover", "حذف کاور")
+    val chooseCover get() = t("Choose a cover image", "انتخاب عکس کاور")
+    val coverSaved get() = t("Cover saved", "کاور ذخیره شد")
+    val coverRemoved get() = t("Cover removed", "کاور حذف شد")
+    val badImage get() = t("This image could not be read", "این عکس خوانده نشد")
+    val writeFailed get() = t("Could not write the file", "فایل نوشته نشد")
+    val adsCleaned get() = t("Site ads removed from %d songs", "تبلیغ سایت‌ها از %d آهنگ پاک شد")
+
+    // lyrics
+    val lyrics get() = t("Lyrics", "متن آهنگ")
+    val lyricsKindSylt get() = t("Synced lyrics (SYLT)", "متن هم‌زمان (SYLT)")
+    val lyricsKindLrcField get() = t("Synced lyrics (LRC in the lyrics field)", "متن هم‌زمان (LRC در فیلد متن)")
+    val lyricsKindPlain get() = t("Plain lyrics", "متن معمولی")
+    val lyricsKindNone get() = t("No lyrics in this file", "این فایل متن نداره")
+    val unsaved get() = t("Not saved", "ذخیره نشده")
+    val fetchSynced get() = t("Find synced (LRCLIB)", "پیدا کردن متن هم‌زمان")
+    val toLrc get() = t("Convert to synced (LRC)", "تبدیل به هم‌زمان (LRC)")
+    val toPlain get() = t("Convert to plain", "تبدیل به معمولی")
+    val translateFa get() = t("Translate to Persian", "ترجمه به فارسی")
+    val removeTranslation get() = t("Remove translation", "حذف ترجمه")
+    val lyricsPlaceholder get() = t("No lyrics. Type or paste them, or find synced lyrics.", "متنی نیست. بنویس یا بچسبون، یا متن هم‌زمان پیدا کن.")
+    val removeLyrics get() = t("Remove lyrics", "حذف متن")
+    val lyricsSaved get() = t("Lyrics saved", "متن ذخیره شد")
+    val lyricsRemoved get() = t("Lyrics removed", "متن حذف شد")
+    val lyricsFailed get() = t("Could not save the lyrics", "متن ذخیره نشد")
+    val lyricsNeedTags get() = t("Title and artist are needed to search for lyrics. Fill them in under Tags.", "برای جستجوی متن، اسم آهنگ و خواننده لازمه. توی «تگ‌ها» واردشون کن.")
+    val lyricsNotFound get() = t("No synced lyrics found", "متن هم‌زمان پیدا نشد")
+    val networkError get() = t("Network error. Check the internet connection.", "خطای شبکه. اتصال اینترنت رو چک کن.")
+    val lyricsRulesMp3 get() = t("mp3: plain text goes to USLT, synced lines to SYLT (if on in Settings).", "mp3: متن معمولی در USLT و خط‌های هم‌زمان در SYLT (اگه در تنظیمات روشن باشه).")
+    val lyricsRulesOther get() = t("m4a / flac: synced lyrics are stored as LRC in the lyrics field.", "m4a / flac: متن هم‌زمان به‌صورت LRC در فیلد متن ذخیره می‌شه.")
+    val translateNoLyrics get() = t("There are no lyrics to translate", "متنی برای ترجمه نیست")
+    val translateAlready get() = t("These lyrics already have a translation", "این متن از قبل ترجمه داره")
+    val translateNothing get() = t("Nothing to translate", "چیزی برای ترجمه نیست")
+    val translateLimited get() = t("The translation service is busy. Try again in a few minutes.", "سرویس ترجمه شلوغه. چند دقیقه دیگه دوباره امتحان کن.")
+    val translateBlocked get() = t("The translation service refused the request", "سرویس ترجمه درخواست رو قبول نکرد")
+    val translateFailed get() = t("Translation failed", "ترجمه انجام نشد")
+    val autoTranslated get() = t("Lyrics translated for %d songs", "متن %d آهنگ ترجمه شد")
+    val offsetPlain get() = t("These lyrics are not synced, so there is no timing to save", "این متن هم‌زمان نیست، پس زمانی برای ذخیره نداره")
+    val offsetSaved get() = t("Timing saved to the file", "زمان‌بندی توی فایل ذخیره شد")
+
+    // player
+    val nothingPlaying get() = t("Nothing is playing", "چیزی در حال پخش نیست")
+    val nothingPlayingSub get() = t("Double-click a song in the Library, or play a playlist.", "روی یه آهنگ در کتابخانه دوبار کلیک کن یا یه پلی‌لیست رو پخش کن.")
+    val playLibrary get() = t("Play library", "پخش کتابخانه")
+    val nowPlaying get() = t("Now playing", "در حال پخش")
+    val queue get() = t("Queue", "صف پخش")
+    val queueCount get() = t("Queue (%d)", "صف پخش (%d)")
+    val clearQueue get() = t("Clear queue", "پاک کردن صف")
+    val addedToQueue get() = t("%d added to the queue", "%d آهنگ به صف اضافه شد")
+    val shuffle get() = t("Shuffle", "پخش تصادفی")
+    val repeat get() = t("Repeat", "تکرار")
+    val volume get() = t("Volume", "صدا")
+    val editLyrics get() = t("Edit lyrics", "ویرایش متن")
+    val sync get() = t("Sync", "هم‌زمانی")
+    val saveTiming get() = t("Save timing", "ذخیره‌ی زمان")
+    val reset get() = t("Reset", "بازنشانی")
+    val noLyricsForSong get() = t("No lyrics for this song", "این آهنگ متن نداره")
+    val findLyrics get() = t("Find lyrics", "پیدا کردن متن")
+    val backToCurrentLine get() = t("Back to the current line", "بازگشت به خط فعلی")
+    val moveUp get() = t("Move up", "بالا")
+    val moveDown get() = t("Move down", "پایین")
+    val remove get() = t("Remove", "حذف")
+    val sleepTimer get() = t("Sleep timer", "تایمر خواب")
+    val sleepIn get() = t("Sleep in %s", "خواب تا %s")
+    val minutes get() = t("%d minutes", "%d دقیقه")
+    val endOfTrack get() = t("End of this song", "آخر همین آهنگ")
+    val cancelTimer get() = t("Cancel timer", "لغو تایمر")
+    val sleepSet get() = t("Playback stops in %d minutes", "پخش تا %d دقیقه‌ی دیگه قطع می‌شه")
+    val sleepEndOfTrackSet get() = t("Playback stops at the end of this song", "پخش آخر همین آهنگ قطع می‌شه")
+    val sleepDone get() = t("Sleep timer: playback stopped", "تایمر خواب: پخش قطع شد")
+    val equalizer get() = t("Equalizer", "اکولایزر")
+    val eqOn get() = t("Equalizer on", "اکولایزر روشن")
+    val bassBoost get() = t("Bass", "بیس")
+    val eqNote get() = t("Applied inside the app while playing (5 bands + bass shelf).", "داخل خود برنامه موقع پخش اعمال می‌شه (۵ باند + بیس).")
+    fun presetName(id: String): String = when (id) {
+        "flat" -> t("Flat", "صاف")
+        "bass" -> t("Bass", "بیس")
+        "rock" -> t("Rock", "راک")
+        "pop" -> t("Pop", "پاپ")
+        "vocal" -> t("Vocal", "صدای خواننده")
+        "classical" -> t("Classical", "کلاسیک")
+        "jazz" -> t("Jazz", "جاز")
+        "electronic" -> t("Electronic", "الکترونیک")
+        "car" -> t("Car", "ماشین")
+        "treble" -> t("Treble", "تربل")
+        else -> id
+    }
+
+    // playlists
+    val newPlaylist get() = t("New playlist", "پلی‌لیست جدید")
+    val create get() = t("Create", "ساختن")
+    val noPlaylists get() = t("No playlists yet", "هنوز پلی‌لیستی نیست")
+    val pickPlaylist get() = t("Choose a playlist", "یه پلی‌لیست انتخاب کن")
+    val playlistsHint get() = t(".m3u / .m3u8 files in your music folders are listed here. New and edited playlists are saved as UTF-8 .m3u8 with relative paths.",
+        "فایل‌های ‎.m3u / .m3u8‎ پوشه‌های آهنگ اینجا میان. پلی‌لیست جدید یا ویرایش‌شده به‌صورت ‎.m3u8‎ با UTF-8 و مسیر نسبی ذخیره می‌شه.")
+    val playlistFolderIs get() = t("New playlists go to: %s", "پلی‌لیست‌های جدید در: %s")
+    val choosePlaylistFolder get() = t("Choose playlist folder", "انتخاب پوشه‌ی پلی‌لیست")
+    val folder get() = t("Folder…", "پوشه…")
+    val playlistCounts get() = t("%d songs · %d missing", "%d آهنگ · %d پیدا نشد")
+    val playlistSummary get() = t("%d entries · %s", "%d مورد · %s")
+    val savesAsM3u8 get() = t("saving creates a .m3u8 copy", "ذخیره یه نسخه‌ی ‎.m3u8‎ می‌سازه")
+    val playAll get() = t("Play", "پخش")
+    val addSelectedSongs get() = t("Add selected library songs (%d)", "افزودن آهنگ‌های انتخاب‌شده (%d)")
+    val rename get() = t("Rename", "تغییر اسم")
+    val delete get() = t("Delete", "حذف")
+    val deletePlaylist get() = t("Delete playlist?", "پلی‌لیست حذف بشه؟")
+    val deletePlaylistText get() = t("%s will be moved to the Trash. The songs are not touched.", "%s به سطل زباله می‌ره. به آهنگ‌ها دست نمی‌خوره.")
+    val dragHint get() = t("Drag ≡ to reorder, then Save.", "برای جابه‌جایی ≡ رو بکش، بعد ذخیره کن.")
+    val dragToReorder get() = t("Drag to reorder", "بکش تا جابه‌جا بشه")
+    val notInLibrary get() = t("Not in the library", "در کتابخانه نیست")
+    val playlistSaved get() = t("Playlist saved", "پلی‌لیست ذخیره شد")
+    val playlistCreated get() = t("Playlist “%s” created", "پلی‌لیست «%s» ساخته شد")
+    val playlistDeleted get() = t("Playlist deleted", "پلی‌لیست حذف شد")
+    val playlistExists get() = t("A playlist with this name already exists", "پلی‌لیستی با این اسم وجود داره")
+    val playlistsFailed get() = t("Playlist error", "خطای پلی‌لیست")
+    val alreadyInPlaylist get() = t("Already in this playlist", "از قبل توی این پلی‌لیسته")
+    val chooseFolderFirst get() = t("Choose a music folder first", "اول یه پوشه‌ی آهنگ انتخاب کن")
+    val renameFailed get() = t("Could not rename", "تغییر اسم انجام نشد")
+
+    // tools
+    val toolsSub get() = t("Find duplicates and songs without a cover or lyrics. Nothing is changed until you choose an action.", "پیدا کردن آهنگ‌های تکراری و آهنگ‌های بدون کاور یا متن. تا خودت کاری انتخاب نکنی چیزی عوض نمی‌شه.")
+    val duplicates get() = t("Duplicates", "آهنگ‌های تکراری")
+    val duplicatesSub get() = t("Same title and artist (site ads ignored) and a length within 2 seconds.", "اسم و خواننده‌ی یکسان (بدون تبلیغ سایت) و طول با اختلاف کمتر از ۲ ثانیه.")
+    val exactCopies get() = t("Also find byte-identical copies (slower)", "کپی‌های کاملاً یکسان هم پیدا کن (کندتر)")
+    val exactCopy get() = t("exact copy", "کپی کامل")
+    val findDuplicates get() = t("Find duplicates", "پیدا کردن تکراری‌ها")
+    val noDuplicates get() = t("No duplicates found", "تکراری پیدا نشد")
+    val missingCoverLyrics get() = t("Missing cover or lyrics", "بدون کاور یا متن")
+    val missingCoverLyricsSub get() = t("Reads the tags of every song.", "تگ همه‌ی آهنگ‌ها خونده می‌شه.")
+    val scan get() = t("Scan", "اسکن")
+    val noCoverCount get() = t("No cover (%d)", "بدون کاور (%d)")
+    val noLyricsCount get() = t("No lyrics (%d)", "بدون متن (%d)")
+    val fixThese get() = t("Fix these", "درست کردن این‌ها")
+    val selectInLibrary get() = t("Select in library", "انتخاب در کتابخانه")
+    val open get() = t("Open", "باز کردن")
+    val moveToTrash get() = t("Move to Trash", "انتقال به سطل زباله")
+    val moveToTrashText get() = t("Move “%s” to the Trash?", "«%s» به سطل زباله بره؟")
+    val movedToTrash get() = t("Moved to the Trash", "به سطل زباله رفت")
+    val trashFailed get() = t("Could not move the file to the Trash", "فایل به سطل زباله نرفت")
+    val toolsFailed get() = t("The tool stopped because of an error", "ابزار به‌خاطر خطا متوقف شد")
+
+    // settings
+    val appearance get() = t("Appearance", "ظاهر")
+    val language get() = t("Language", "زبان")
+    val theme get() = t("Theme", "تم")
+    val themeAmoled get() = t("AMOLED black", "مشکی AMOLED")
+    val themeDark get() = t("Dark", "تیره")
+    val themeLight get() = t("Light", "روشن")
+    val themeSystem get() = t("System", "مثل سیستم")
+    val musicFolders get() = t("Music folders", "پوشه‌های آهنگ")
+    val noFolders get() = t("No folders yet", "هنوز پوشه‌ای نیست")
+    val fixAndLyrics get() = t("Fix and lyrics", "درست کردن و متن")
+    val writeLyrics get() = t("Save lyrics when fixing", "ذخیره‌ی متن موقع درست کردن")
+    val writeSylt get() = t("Write synced lyrics (SYLT) in mp3", "نوشتن متن هم‌زمان (SYLT) در mp3")
+    val writeSyltSub get() = t("Off: mp3 files get plain lyrics only, and a re-fix removes an old SYLT.", "خاموش: mp3 فقط متن معمولی می‌گیره و درست کردن دوباره SYLT قدیمی رو پاک می‌کنه.")
+    val lrcInField get() = t("Also put LRC in the lyrics field", "LRC در فیلد متن هم نوشته بشه")
+    val lrcInFieldSub get() = t("m4a / flac always get LRC there; mp3 keeps plain USLT + SYLT.", "m4a / flac همیشه LRC می‌گیرن؛ mp3 متن معمولی USLT + SYLT می‌مونه.")
+    val autoTranslate get() = t("Translate lyrics to Persian after Fix", "ترجمه‌ی متن به فارسی بعد از درست کردن")
+    val autoTranslateSub get() = t("Songs that were fixed and have lyrics get a line-by-line translation.", "آهنگ‌هایی که درست شدن و متن دارن، ترجمه‌ی خط‌به‌خط می‌گیرن.")
+    val translateLayout get() = t("Translation layout", "چیدمان ترجمه")
+    val layoutContinuation get() = t("Next line", "خط بعد")
+    val layoutInline get() = t("Same line ( / )", "همون خط ( / )")
+    val layoutDuplicate get() = t("Same timestamp", "با همون زمان")
+    val fullScanLong get() = t("Fully scan long files", "اسکن کامل فایل‌های طولانی")
+    val fullScanLongSub get() = t("Files over 12 minutes get a tracklist (Shazam every minute) instead of one match.", "فایل‌های بالای ۱۲ دقیقه به‌جای یک تشخیص، ترک‌لیست می‌گیرن (هر دقیقه Shazam).")
+    val adsTitle get() = t("Site ads in tags", "تبلیغ سایت‌ها در تگ‌ها")
+    val stripAds get() = t("Remove site ads when fixing", "پاک کردن تبلیغ سایت‌ها موقع درست کردن")
+    val stripAdsSub get() = t("For example “[ PapilMusic.ir ]”, “(www.site.com)”, “@channel”.", "مثلاً «[ PapilMusic.ir ]»، «(www.site.com)»، «@channel».")
+    val adRules get() = t("Rules (one per line)", "قانون‌ها (هر خط یکی)")
+    val adRulesHelp get() = t("A name removes that site / channel. “re:” starts a regular expression (Java syntax). # = comment.",
+        "هر اسم، اون سایت یا کانال رو پاک می‌کنه. «re:» یعنی عبارت منظم (سینتکس جاوا). # = توضیح.")
+    val adRulesBad get() = t("Invalid regular expressions (skipped): %s", "عبارت منظم نامعتبر (نادیده گرفته می‌شه): %s")
+    val resetDefaults get() = t("Restore defaults", "بازگشت به پیش‌فرض")
+    val cleanAdsLibrary get() = t("Clean the whole library now", "همین الان کل کتابخانه رو پاک کن")
+    val shazamSpeed get() = t("Shazam speed", "سرعت Shazam")
+    val auto get() = t("Automatic", "خودکار")
+    val manual get() = t("Manual", "دستی")
+    val autoSub get() = t("The app learns how fast Shazam accepts requests and paces itself.", "برنامه خودش سرعت مجاز Shazam رو یاد می‌گیره و فاصله رو تنظیم می‌کنه.")
+    val requests get() = t("Requests per window", "تعداد درخواست در هر بازه")
+    val windowSec get() = t("Window (seconds)", "بازه (ثانیه)")
+    val gapSec get() = t("Minimum gap between requests (seconds)", "حداقل فاصله‌ی درخواست‌ها (ثانیه)")
+    val aboutRate get() = t("About %s requests per minute", "حدود %s درخواست در دقیقه")
+    val keys get() = t("Extra recognition services (optional)", "سرویس‌های شناسایی اضافه (اختیاری)")
+    val keysSub get() = t("Used in order after Shazam: AcoustID → AudD → ACRCloud, then a Deezer / iTunes text search. Keys stay on this Mac.",
+        "بعد از Shazam به این ترتیب: AcoustID ← AudD ← ACRCloud، بعد جستجوی متنی Deezer / iTunes. کلیدها فقط روی همین مک می‌مونن.")
+    val acoustid get() = t("AcoustID API key", "کلید AcoustID")
+    val audd get() = t("AudD api_token", "توکن AudD")
+    val acrHost get() = t("ACRCloud host", "هاست ACRCloud")
+    val acrKey get() = t("ACRCloud access key", "Access key ‏ACRCloud")
+    val acrSecret get() = t("ACRCloud access secret", "Access secret ‏ACRCloud")
+    val aboutDiag get() = t("About and diagnostics", "درباره و عیب‌یابی")
+    val versionLine get() = t("Music Tag Fixer for Mac %s", "Music Tag Fixer برای مک %s")
+    val ffmpegLine get() = t("Audio decoder: %s", "رمزگشای صدا: %s")
+    val audioOutLine get() = t("Audio output: %s", "خروجی صدا: %s")
+    val crashLogLine get() = t("Crash log: %s", "گزارش خطا: %s")
+    val notFoundShort get() = t("not found", "پیدا نشد")
+    val openLogs get() = t("Open logs folder", "باز کردن پوشه‌ی گزارش‌ها")
+    val lastCrash get() = t("Last crash report", "آخرین گزارش خطا")
+    val noCrash get() = t("No crash has been recorded", "خطایی ثبت نشده")
+
+    // dialogs / errors
+    val cancel get() = t("Cancel", "انصراف")
+    val close get() = t("Close", "بستن")
+    val copy get() = t("Copy", "کپی")
+    val errorTitle get() = t("Something went wrong", "یه مشکلی پیش اومد")
+    val errorLogged get() = t("Details are also saved in %s", "جزئیات در %s هم ذخیره شد")
+    val crashTitle get() = t("Music Tag Fixer stopped", "Music Tag Fixer متوقف شد")
+    val crashMessage get() = t("An unexpected error happened. The report is saved in:\n%s\nPlease send it to the developer.",
+        "یه خطای غیرمنتظره پیش اومد. گزارشش اینجا ذخیره شد:\n%s\nلطفاً برای سازنده بفرستش.")
+    val errFormat get() = t("The file is really %s but its extension is .%s; left untouched. Fix the extension.",
+        "این فایل در واقع %s هست ولی پسوندش ‎.%s‎ه؛ دست نخورد. پسوند رو درست کن.")
+    val errNetwork get() = t("Network error: %s. Check the internet connection.", "خطای شبکه: %s. اتصال اینترنت رو چک کن.")
+    val errSsl get() = t("Secure connection failed: %s", "اتصال امن برقرار نشد: %s")
+    val errPermission get() = t("No permission to read or write this file. Allow Music Tag Fixer in System Settings > Privacy & Security > Files and Folders (or Full Disk Access).",
+        "اجازه‌ی خوندن یا نوشتن این فایل نیست. در System Settings > Privacy & Security > Files and Folders (یا Full Disk Access) به Music Tag Fixer اجازه بده.")
 }

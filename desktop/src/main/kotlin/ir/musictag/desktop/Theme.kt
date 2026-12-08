@@ -1,11 +1,12 @@
 package ir.musictag.desktop
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
@@ -14,18 +15,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import ir.musictag.app.AmoledColors
+import ir.musictag.app.AppShapes
+import ir.musictag.app.DarkColors
+import ir.musictag.app.WhiteColors
 
-val PurpleBg = Color(0xFF000000)
-val PurpleSurface = Color(0xFF121212)
-val PurpleCard = Color(0xFF1C1B1F)
-val Accent = Color(0xFFD0BCFF)
-val AccentDim = Color(0xFF4A4458)
-val OnAccent = Color(0xFF381E72)
-val TextMain = Color(0xFFE6E1E5)
-val TextMuted = Color(0xFFCAC4D0)
-val Success = Color(0xFFA6D7A8)
-val Warning = Color(0xFFFFD54F)
-val Danger = Color(0xFFF2B8B5)
+enum class ThemeMode(val pref: String) {
+    SYSTEM("system"), AMOLED("amoled"), DARK("dark"), LIGHT("light");
+
+    companion object {
+        fun fromPref(v: String?): ThemeMode = entries.firstOrNull { it.pref == v } ?: AMOLED
+    }
+}
+
+/** Status colours that work on all three schemes. */
+data class StatusColors(val success: Color, val warning: Color, val danger: Color)
+
+val LocalStatusColors = staticCompositionLocalOf { StatusColors(Color(0xFF7BD88F), Color(0xFFFFC857), Color(0xFFFF8A80)) }
 
 val Vazirmatn: FontFamily = FontFamily(
     Font("fonts/vazirmatn_regular.ttf", FontWeight.Normal),
@@ -33,36 +39,36 @@ val Vazirmatn: FontFamily = FontFamily(
     Font("fonts/vazirmatn_bold.ttf", FontWeight.Bold),
 )
 
-private val DarkColors: ColorScheme = darkColorScheme(
-    primary = Accent,
-    onPrimary = OnAccent,
-    primaryContainer = AccentDim,
-    onPrimaryContainer = Accent,
-    background = PurpleBg,
-    onBackground = TextMain,
-    surface = PurpleSurface,
-    onSurface = TextMain,
-    surfaceVariant = PurpleCard,
-    onSurfaceVariant = TextMuted,
-    secondary = Warning,
-    error = Danger,
-    onError = Color(0xFF601410),
-)
+/** Same Vazirmatn type scale as Android 1.48+ (desktop sizes are the Material 3 defaults). */
+val AppTypography: Typography = Typography().let { t ->
+    fun TextStyle.v(weight: FontWeight? = null) = copy(fontFamily = Vazirmatn, fontWeight = weight ?: fontWeight)
+    Typography(
+        displayLarge = t.displayLarge.v(), displayMedium = t.displayMedium.v(), displaySmall = t.displaySmall.v(),
+        headlineLarge = t.headlineLarge.v(FontWeight.Bold), headlineMedium = t.headlineMedium.v(FontWeight.Bold),
+        headlineSmall = t.headlineSmall.v(FontWeight.Bold),
+        titleLarge = t.titleLarge.v(FontWeight.Bold).copy(fontSize = 21.sp), titleMedium = t.titleMedium.v(FontWeight.Medium),
+        titleSmall = t.titleSmall.v(FontWeight.Medium),
+        bodyLarge = t.bodyLarge.v(), bodyMedium = t.bodyMedium.v(), bodySmall = t.bodySmall.v(),
+        labelLarge = t.labelLarge.v(FontWeight.Medium), labelMedium = t.labelMedium.v(FontWeight.Medium),
+        labelSmall = t.labelSmall.v(FontWeight.Medium),
+    )
+}
+
+fun schemeFor(mode: ThemeMode, systemDark: Boolean): ColorScheme = when (mode) {
+    ThemeMode.SYSTEM -> if (systemDark) AmoledColors else WhiteColors
+    ThemeMode.LIGHT -> WhiteColors
+    ThemeMode.DARK -> DarkColors
+    ThemeMode.AMOLED -> AmoledColors
+}
 
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
-    val typography = Typography(
-        displayLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = TextMain),
-        titleLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = TextMain),
-        titleMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = TextMain),
-        titleSmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = TextMain),
-        bodyLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 15.sp, color = TextMain),
-        bodyMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 13.sp, color = TextMuted),
-        bodySmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 12.sp, color = TextMuted),
-        labelLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = TextMain),
-        labelMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 12.sp, color = TextMuted),
-    )
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        MaterialTheme(colorScheme = DarkColors, typography = typography, content = content)
+fun AppTheme(mode: ThemeMode, lang: Lang, content: @Composable () -> Unit) {
+    val colors = schemeFor(mode, isSystemInDarkTheme())
+    val light = colors === WhiteColors
+    val status = if (light) StatusColors(Color(0xFF1B7F3B), Color(0xFF9A6200), Color(0xFFB3261E))
+    else StatusColors(Color(0xFF7BD88F), Color(0xFFFFC857), Color(0xFFFF8A80))
+    val dir = if (lang == Lang.FA) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(LocalLayoutDirection provides dir, LocalStatusColors provides status) {
+        MaterialTheme(colorScheme = colors, typography = AppTypography, shapes = AppShapes, content = content)
     }
 }

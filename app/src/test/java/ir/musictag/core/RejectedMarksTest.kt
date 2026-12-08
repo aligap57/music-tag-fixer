@@ -1,7 +1,5 @@
 package ir.musictag.core
 
-import ir.musictag.app.RejectedLogic
-import ir.musictag.app.RejectedRec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

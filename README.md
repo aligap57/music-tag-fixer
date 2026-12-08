@@ -53,6 +53,13 @@ Unit tests (JVM, need network + ffmpeg): `gradle testDebugUnitTest`.
 Source layout: `ir.musictag.core` (pure JVM: signature, resampler, Shazam, iTunes, LRCLIB, tagger)
 and `ir.musictag.app` (MediaCodec decoder, MediaStore access + write permission, Compose UI).
 
+## نسخهٔ مک (پوشهٔ `desktop/`، نسخهٔ 1.1.0)
+
+نسخهٔ مک (Compose Desktop، فقط Apple Silicon) همان هستهٔ برنامهٔ اندروید (`ir.musictag.core`) را استفاده می‌کند و تقریباً همهٔ امکانات نسخهٔ ۱٫۵۰ را دارد: درست کردن تگ با Shazam و سرویس‌های اضافه و «نیاز به بررسی»، اسکن کامل، متن آهنگ (پیدا کردن، تبدیل LRC/معمولی، ترجمهٔ فارسی، ویرایش)، ویرایش تگ و کاور، پاک کردن تبلیغ سایت‌ها، پلیر با متن همگام و تنظیم زمان متن، صف، تایمر خواب و اکولایزر، پلی‌لیست‌های m3u/m3u8، ابزارهای کتابخانه، تم AMOLED/تیره/روشن و رابط انگلیسی/فارسی.
+پخش صدا: ffmpeg (همراه برنامه) صدا را باز می‌کند و از طریق javax.sound پخش می‌شود. کلیدهای مدیا و Now Playing مک پشتیبانی نمی‌شوند.
+اجرا روی لینوکس برای تست: `gradle :desktop:run`؛ تست خودکار: `MTF_SELFTEST_DIR=<پوشهٔ آهنگ> MTF_SELFTEST_OUT=<خروجی> MTF_AUDIO_SINK=null MTF_SOFTWARE_RENDER=1 xvfb-run gradle --no-daemon :desktop:run`.
+فایل dmg را workflow `mac.yml` می‌سازد (امضا و notarize نشده).
+
 ## اگه پلیر کاور رو نشون نداد یا هنگ کرد
 
 بعضی پلیرها مثل jetAudio به‌طور پیش‌فرض کاور رو از فهرست رسانه‌ی گوشی می‌خونن، نه از خود فایل. اگه این فهرست به‌هم ریخته باشه، کاورها نشون داده نمی‌شن و ممکنه پلیر موقع لود کاور هنگ کنه یا ببنده (isn't responding).

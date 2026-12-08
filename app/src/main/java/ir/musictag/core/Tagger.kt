@@ -470,6 +470,34 @@ object Tagger {
      * Replaces an oversized embedded cover by a normalized one (one front-cover picture, within [CoverPolicy]).
      * Every other tag, the lyrics and the audio stay as they are. False = nothing to shrink.
      */
+    /**
+     * Replaces the front cover with [data] (null = remove every picture). Text fields, lyrics, the marker and other
+     * frames stay; mp3 chapters are written back because jaudiotagger drops their titles on save. Used by the cover
+     * editor (macOS app).
+     */
+    fun writeCover(file: File, data: ByteArray?, mime: String? = null) {
+        WriteGuard.check(file)
+        val chapters = if (file.extension.equals("mp3", true)) runCatching { Id3Chapters.read(file) }.getOrDefault(emptyList()) else emptyList()
+        val audio = AudioFileIO.read(file)
+        val tag: Tag = if (audio is MP3File) {
+            audio.iD3v2Tag ?: ID3v23Tag().also { audio.setID3v2Tag(it as AbstractID3v2Tag) }
+        } else audio.tagOrCreateAndSetDefault
+        tag.deleteArtworkField()
+        if (data != null) {
+            val art = ArtworkFactory.getNew()
+            art.binaryData = data
+            art.mimeType = mime ?: ImageInfo.of(data).mime ?: "image/jpeg"
+            art.description = ""
+            art.pictureType = 3
+            if (tag is org.jaudiotagger.tag.flac.FlacTag) {
+                val (w, h) = ImageSize.of(data)
+                tag.setField(tag.createArtworkField(data, 3, art.mimeType, "", w, h, 24, 0))
+            } else tag.setField(art)
+        }
+        if (audio is MP3File) audio.save() else audio.commit()
+        if (chapters.isNotEmpty()) Id3Chapters.write(file, chapters)
+    }
+
     fun shrinkCover(file: File, normalizer: CoverNormalizer): Boolean {
         WriteGuard.check(file)
         val chapters = if (file.extension.equals("mp3", true)) runCatching { Id3Chapters.read(file) }.getOrDefault(emptyList()) else emptyList()

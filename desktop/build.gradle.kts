@@ -22,8 +22,14 @@ sourceSets.named("main") {
     kotlin.srcDir(rootProject.file("app/src/main/java"))
 }
 
+// The Android UI package is excluded except for the pure-Compose files shared with the Mac app
+// (Material 3 palettes / shapes and the player icons).
+val sharedAppFiles = setOf("Palettes.kt", "PlayerIcons.kt")
 tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileKotlin") {
-    exclude("ir/musictag/app/**")
+    exclude { el ->
+        val p = el.file.invariantSeparatorsPath
+        p.contains("/ir/musictag/app/") && el.file.name !in sharedAppFiles
+    }
 }
 
 tasks.named<ProcessResources>("processResources") {
@@ -132,7 +138,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Music Tag Fixer"
-            packageVersion = "1.0.1"
+            packageVersion = "1.1.0"
             description = "Identify songs and fix their tags"
             vendor = "aligap57"
             copyright = "© 2026 aligap57"

@@ -5,12 +5,14 @@ import ir.musictag.core.ShazamRateLimiter
 import java.io.File
 import java.util.Properties
 
-class SettingsStore {
-    private val dir: File = when {
-        System.getProperty("os.name").orEmpty().contains("mac", ignoreCase = true) ->
-            File(System.getProperty("user.home"), "Library/Application Support/Music Tag Fixer")
-        else ->
-            File(System.getProperty("user.home"), ".config/music-tag-fixer")
+class SettingsStore(val dir: File = defaultDir()) {
+    companion object {
+        fun defaultDir(): File = (System.getProperty("mtf.config.dir") ?: System.getenv("MTF_CONFIG_DIR"))?.let { File(it) } ?: when {
+            System.getProperty("os.name").orEmpty().contains("mac", ignoreCase = true) ->
+                File(System.getProperty("user.home"), "Library/Application Support/Music Tag Fixer")
+            else ->
+                File(System.getProperty("user.home"), ".config/music-tag-fixer")
+        }
     }
     private val file = File(dir, "settings.properties")
     private val rateFile = File(dir, "shazam_rate.properties")
@@ -62,6 +64,71 @@ class SettingsStore {
         setProperty("shazam_manual_window_ms", c.windowMs.toString())
         setProperty("shazam_manual_gap_ms", c.minGapMs.toString())
     }
+
+
+    private fun str(key: String, def: String): String = props().getProperty(key, def)
+    private fun bool(key: String, def: Boolean): Boolean = props().getProperty(key, def.toString()).toBoolean()
+    private fun int(key: String, def: Int): Int = props().getProperty(key)?.toIntOrNull() ?: def
+
+    var language: Lang
+        get() = if (str("language", "en") == "fa") Lang.FA else Lang.EN
+        set(v) = save { setProperty("language", v.code) }
+
+    var theme: ThemeMode
+        get() = ThemeMode.fromPref(str("theme", ThemeMode.AMOLED.pref))
+        set(v) = save { setProperty("theme", v.pref) }
+
+    var writeSylt: Boolean
+        get() = bool("write_sylt", true)
+        set(v) = save { setProperty("write_sylt", v.toString()) }
+
+    var autoTranslate: Boolean
+        get() = bool("auto_translate", false)
+        set(v) = save { setProperty("auto_translate", v.toString()) }
+
+    var translateLayout: ir.musictag.core.TranslationLayout
+        get() = ir.musictag.core.TranslationLayout.fromPref(str("translate_layout", "continuation"))
+        set(v) = save { setProperty("translate_layout", v.pref) }
+
+    var stripAds: Boolean
+        get() = bool("strip_ads", true)
+        set(v) = save { setProperty("strip_ads", v.toString()) }
+
+    var adRules: List<String>
+        get() = props().getProperty("ad_rules")?.let { ir.musictag.core.AdStripper.parseRules(it) } ?: ir.musictag.core.AdStripper.DEFAULT_RULES
+        set(v) = save { setProperty("ad_rules", v.joinToString("\n")) }
+
+    /** Music folders, one absolute path per entry. */
+    var musicFolders: List<String>
+        get() = str("music_folders", "").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(v) = save { setProperty("music_folders", v.distinct().joinToString("\n")) }
+
+    /** Where new playlists are created (empty = the first music folder). */
+    var playlistFolder: String
+        get() = str("playlist_folder", "")
+        set(v) = save { setProperty("playlist_folder", v) }
+
+    var lyricsFontSp: Int
+        get() = ir.musictag.core.NowPlayingLayout.clampOriginalSp(int("lyrics_font", ir.musictag.core.NowPlayingLayout.ORIGINAL_SP))
+        set(v) = save { setProperty("lyrics_font", v.toString()) }
+
+    var eqEnabled: Boolean
+        get() = bool("eq_enabled", false)
+        set(v) = save { setProperty("eq_enabled", v.toString()) }
+
+    var eqGains: List<Float>
+        get() = ir.musictag.core.EqPresets.decode(props().getProperty("eq_gains"))
+        set(v) = save { setProperty("eq_gains", ir.musictag.core.EqPresets.encode(v)) }
+
+    var eqBass: Int
+        get() = int("eq_bass", 0).coerceIn(0, 1000)
+        set(v) = save { setProperty("eq_bass", v.coerceIn(0, 1000).toString()) }
+
+    var volume: Float
+        get() = (props().getProperty("volume")?.toFloatOrNull() ?: 1f).coerceIn(0f, 1f)
+        set(v) = save { setProperty("volume", v.coerceIn(0f, 1f).toString()) }
+
+    val rejectedFile: File get() = File(dir, "rejected.json")
 
     fun keys(): ServiceKeys = ServiceKeys(
         props().getProperty("acoustid", ""),
