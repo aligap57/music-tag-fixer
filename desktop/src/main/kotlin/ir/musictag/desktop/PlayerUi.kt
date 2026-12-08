@@ -294,6 +294,10 @@ private fun SyncedLyrics(model: AppModel, white: Color, accent: Color) {
     val groups = p.groups
     val state = rememberLazyListState()
     val active = PlaybackLyrics.indexAt(groups, p.positionMs, p.offsetMs)
+    // 1.52: before the first timestamp (active == -1) still centre the first timed line, shown as upcoming.
+    val center = PlaybackLyrics.centerIndex(groups, p.positionMs, p.offsetMs)
+    val lyricsKey = NowPlayingLayout.lyricsContentKey(groups)
+    var snappedFor by remember { mutableStateOf<String?>(null) }
     var viewportPx by remember { mutableIntStateOf(0) }
     var pausedUntil by remember { mutableLongStateOf(0L) }
     var programmatic by remember { mutableStateOf(false) }
@@ -304,14 +308,16 @@ private fun SyncedLyrics(model: AppModel, white: Color, accent: Color) {
         if (state.isScrollInProgress && !programmatic) pausedUntil = System.currentTimeMillis() + NowPlayingLayout.USER_SCROLL_PAUSE_MS
     }
     LaunchedEffect(Unit) { while (true) { delay(500); tick++ } }
-    LaunchedEffect(active, tick >= 0 && NowPlayingLayout.shouldAutoFollow(pausedUntil, System.currentTimeMillis()), viewportPx) {
-        if (active < 0 || viewportPx == 0 || !NowPlayingLayout.shouldAutoFollow(pausedUntil, System.currentTimeMillis())) return@LaunchedEffect
-        val info = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
+    LaunchedEffect(center, lyricsKey, tick >= 0 && NowPlayingLayout.shouldAutoFollow(pausedUntil, System.currentTimeMillis()), viewportPx) {
+        if (center < 0 || viewportPx == 0 || !NowPlayingLayout.shouldAutoFollow(pausedUntil, System.currentTimeMillis())) return@LaunchedEffect
+        val info = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == center }
         val itemH = info?.size ?: with(density) { (p.fontSp * 2).sp.roundToPx() }
+        val snap = snappedFor != lyricsKey
         programmatic = true
         try {
             // contentPadding top = viewport / 2, so offset itemH / 2 puts the line's centre in the middle.
-            state.animateScrollToItem(active, itemH / 2)
+            if (snap) state.scrollToItem(center, itemH / 2) else state.animateScrollToItem(center, itemH / 2)
+            snappedFor = lyricsKey
         } catch (_: Exception) {
         } finally { programmatic = false }
     }
@@ -340,7 +346,7 @@ private fun SyncedLyrics(model: AppModel, white: Color, accent: Color) {
             }
         }
         val following = NowPlayingLayout.shouldAutoFollow(pausedUntil, System.currentTimeMillis()) || tick < 0
-        if (!following && active >= 0) {
+        if (!following && center >= 0) {
             FilledTonalButton(onClick = { pausedUntil = 0 }, modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)) { Text(S.backToCurrentLine) }
         }
     }

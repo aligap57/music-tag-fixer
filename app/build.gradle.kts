@@ -24,8 +24,8 @@ android {
         applicationId = "ir.musictag.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 53
-        versionName = "1.51"
+        versionCode = 54
+        versionName = "1.52"
     }
 
     signingConfigs {

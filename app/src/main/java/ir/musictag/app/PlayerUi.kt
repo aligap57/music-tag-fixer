@@ -58,6 +58,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,6 +83,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -632,9 +634,15 @@ private fun LyricsViewport(
     val scrollScope = rememberCoroutineScope()
     var originReady by remember { mutableStateOf(false) }
     var lastFontSp by remember { mutableStateOf(originalFontSp) }
+    // 1.52: viewport height as state, so the follow effect re-runs when the lyrics area is (re)measured,
+    // e.g. after the mini player -> Now Playing shared-bounds transition or the lyrics loading late.
+    var viewportPx by remember { mutableIntStateOf(0) }
+    // True once the origin has been snapped to the centred target for the current lyrics.
     val density = LocalDensity.current
     val unsyncedBottomPadPx = with(density) { NowPlayingLayout.UNSYNCED_BOTTOM_PAD_DP.dp.roundToPx() }
     val lyricsKey = NowPlayingLayout.lyricsContentKey(groups)
+    var originSynced by remember(lyricsKey) { mutableStateOf(false) }
+    var lastFollowViewport by remember { mutableStateOf(0) }
 
     // Reset unsynced scroll only when the song / lyrics text changes, not on ticks.
     LaunchedEffect(lyricsKey) {
@@ -642,10 +650,19 @@ private fun LyricsViewport(
             userOffset.floatValue = 0f
             originAnim.snapTo(0f)
             originReady = true
+        } else {
+            // New song / new lyrics: manual scroll offset / pause are cleared; originSynced is reset by remember(lyricsKey).
+            userOffset.floatValue = 0f
+            followPausedUntil = 0L
         }
     }
 
-    LaunchedEffect(centerIndex, groups, animateScroll, originalFontSp) {
+    LaunchedEffect(centerIndex, groups, animateScroll, originalFontSp, viewportPx) {
+        if (viewportPx <= 0 || originHolder.viewport != viewportPx) {
+            // Wait until the lyrics area has been measured with this size.
+            withFrameNanos { }
+            if (viewportPx <= 0) return@LaunchedEffect
+        }
         withFrameNanos { }
         if (unsynced) {
             if (lastFontSp != originalFontSp) {
@@ -664,6 +681,23 @@ private fun LyricsViewport(
         val target = originHolder.target.toFloat()
         val fontChanged = lastFontSp != originalFontSp
         lastFontSp = originalFontSp
+        val followPaused = !NowPlayingLayout.shouldAutoFollow(followPausedUntil, SystemClock.elapsedRealtime())
+        if (!originSynced && !followPaused) {
+            // 1.52: first positioning for this song (intro, before the first timestamp): snap, never glide from 0.
+            originAnim.snapTo(target)
+            originSynced = true
+            lastFollowViewport = viewportPx
+            originReady = true
+            return@LaunchedEffect
+        }
+        if (viewportPx != lastFollowViewport && !followPaused && kotlin.math.abs(userOffset.floatValue) < 0.5f) {
+            // 1.52: the lyrics area was resized (shared-bounds transition, rotation): keep the centred line centred.
+            lastFollowViewport = viewportPx
+            originAnim.snapTo(target)
+            originReady = true
+            return@LaunchedEffect
+        }
+        lastFollowViewport = viewportPx
         if (!animateScroll || fontChanged) {
             originAnim.snapTo(target)
             originReady = true
@@ -737,6 +771,7 @@ private fun LyricsViewport(
     Layout(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { if (it.height != viewportPx) viewportPx = it.height }
             .scrollable(scrollState, Orientation.Vertical),
         content = {
             groups.forEachIndexed { i, g ->
