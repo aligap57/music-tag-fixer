@@ -754,6 +754,12 @@ Tests: `InsetsTest` (Robolectric, API 35, simulated 132 px status bar: the title
 
 Tests: `AccentColorTest` (invalid saved value → violet, manual hex parsing, blue deep tones vs reference, contrast for all presets); `Preview151ScreenshotTest` (library in violet / blue / green, colour section, custom colour dialog).
 
+## 1.53 (versionCode 55)
+
+### باگ‌های رفع‌شده
+- اکولایزر: زیاد کردن bass (یا هر باند دیگه) دیگه بقیه فرکانس‌ها رو پایین نمی‌آره و صدا خفه نمی‌شه. مثل برنامهٔ Cabinet، هر باند دقیقاً همون مقداری که تنظیم شده رو می‌گیره (اندروید ۹ به بالا با DynamicsProcessing و یه لیمیتر برای جلوگیری از دیستورشن) و bass به‌جای افکت BassBoost توی خود منحنی اعمال می‌شه. پریست‌ها و تنظیمات ذخیره‌شده همون‌طور می‌مونن. (نسخهٔ مک هم همین اصلاح رو گرفت.)
+- پلیر: هر تغییری روی فایل آهنگ در حال پخش (ذخیرهٔ سینک متن، ویرایش متن، Fix، ترجمه، ویرایش تگ) دیگه پلی‌لیست رو از بین نمی‌بره؛ صف، آهنگ فعلی، جای پخش، شافل و تکرار حفظ می‌شن و قبلی/بعدی کار می‌کنه.
+
 ## 1.52 (versionCode 54)
 
 - **Now Playing synced lyrics, intro (fixed):** when a song started, before the first LRC timestamp, the lyrics list could sit about one line above the visible area (first line cut off under the Timing row) and only jumped to the centre when the first timestamp was reached. Cause: the follow effect read the centring target before the lyrics area had been measured (the mini player -> Now Playing shared-bounds transition re-measures it) and then glided from origin 0; it never re-ran when the viewport size changed. Now the viewport height is a state key of the follow effect, the first positioning of each song snaps (no animation) to the centred first line once the viewport is measured, and a later viewport resize re-centres the followed line. Centring uses the measured item height, which includes the translation line. Manual free scroll (3 s pause) is unchanged.

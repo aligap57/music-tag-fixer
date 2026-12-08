@@ -2,7 +2,10 @@ package ir.musictag.app
 
 import android.content.Context
 import android.media.audiofx.BassBoost
+import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
+import android.os.Build
+import ir.musictag.core.EqCurve
 import androidx.compose.runtime.mutableStateOf
 import ir.musictag.core.EqPresets
 
@@ -27,6 +30,9 @@ object AudioFx {
 
     private var eq: Equalizer? = null
     private var bb: BassBoost? = null
+    /** 1.53: Cabinet-style chain (Android 9+): pre-EQ bands at the exact gains + a peak limiter, input gain 0 dB. */
+    private var dyn: DynamicsProcessing? = null
+    private var dynBands = 0
     private var loaded = false
     private var appContext: Context? = null
 
@@ -54,29 +60,70 @@ object AudioFx {
         if (session == 0 || session == sessionId.value && eq != null) return
         release()
         sessionId.value = session
-        eq = runCatching { Equalizer(100, session) }.getOrNull()
-        bb = runCatching { BassBoost(100, session).takeIf { it.strengthSupported } }.getOrNull()
-        available.value = eq != null
-        bassAvailable.value = bb != null
-        eq?.let { e -> runCatching { val r = e.bandLevelRange; rangeDb.value = (r[0] / 100f) to (r[1] / 100f) } }
+        if (Build.VERSION.SDK_INT >= 28) dyn = buildDyn(session)
+        if (dyn == null) {
+            // Fallback (Android 8 / effect refused): the classic Equalizer; the bass slider is folded into its curve
+            // instead of the BassBoost effect.
+            eq = runCatching { Equalizer(100, session) }.getOrNull()
+            bb = null
+        }
+        available.value = dyn != null || eq != null
+        bassAvailable.value = available.value
+        rangeDb.value = -12f to 12f
         apply()
     }
 
+    private fun buildDyn(session: Int): DynamicsProcessing? {
+        if (Build.VERSION.SDK_INT < 28) return null
+        for (bands in intArrayOf(12, 10, 8, 6, 5)) {
+            val d = runCatching {
+                val cfg = DynamicsProcessing.Config.Builder(
+                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
+                    true, bands, false, 0, false, 0, true,
+                ).build()
+                val cuts = EqCurve.centers(bands)
+                for (ch in 0 until 2) {
+                    val pre = cfg.getPreEqByChannelIndex(ch)
+                    pre.isEnabled = true
+                    for (i in 0 until bands) pre.setBand(i, DynamicsProcessing.EqBand(true, cuts[i], 0f))
+                    cfg.setPreEqByChannelIndex(ch, pre)
+                    // Peak limiter only: fast attack, -1 dBFS ceiling, no make-up gain. It catches the peaks a boost
+                    // creates instead of turning the whole signal down.
+                    cfg.setLimiterByChannelIndex(ch, DynamicsProcessing.Limiter(true, true, 0, 1f, 60f, 10f, -1f, 0f))
+                }
+                DynamicsProcessing(100, session, cfg).also { it.setInputGainAllChannelsTo(0f) }
+            }.getOrNull()
+            if (d != null) { dynBands = bands; return d }
+        }
+        return null
+    }
+
     fun release() {
-        runCatching { eq?.release() }; runCatching { bb?.release() }
-        eq = null; bb = null
+        runCatching { eq?.release() }; runCatching { bb?.release() }; runCatching { dyn?.release() }
+        eq = null; bb = null; dyn = null; dynBands = 0
         available.value = false; bassAvailable.value = false
         sessionId.value = 0
     }
 
     private fun apply() {
+        val d = dyn
+        if (d != null && Build.VERSION.SDK_INT >= 28) runCatching {
+            val cuts = EqCurve.centers(dynBands)
+            for (i in 0 until dynBands) {
+                d.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, cuts[i], EqCurve.gainAt(gainsDb.value, bass.value, cuts[i])))
+            }
+            d.setInputGainAllChannelsTo(EqCurve.preampDb(gainsDb.value, bass.value))
+            d.enabled = enabled.value
+        }
         val e = eq
         if (e != null) runCatching {
             val n = e.numberOfBands.toInt()
-            val centers = (0 until n).map { e.getCenterFreq(it.toShort()) / 1000 }
             val r = e.bandLevelRange
-            val levels = EqPresets.toDeviceLevels(gainsDb.value, centers, r[0].toInt(), r[1].toInt())
-            levels.forEachIndexed { i, mb -> e.setBandLevel(i.toShort(), mb.toShort()) }
+            for (i in 0 until n) {
+                val hz = e.getCenterFreq(i.toShort()) / 1000f
+                val mb = (EqCurve.gainAt(gainsDb.value, bass.value, hz) * 100).toInt().coerceIn(r[0].toInt(), r[1].toInt())
+                e.setBandLevel(i.toShort(), mb.toShort())
+            }
             e.enabled = enabled.value
         }
         val b = bb

@@ -39,8 +39,9 @@ class Equalizer(private val sampleRate: Int = AudioPlayer.RATE) {
         }
         if (bass > 0) f.add(Biquad.lowShelf(sampleRate, 100.0, bassDb()))
         filters = f
-        val maxBoost = max(0.0, (gains.maxOrNull() ?: 0f).toDouble()) + bassDb()
-        preamp = 10.0.pow(-maxBoost * 0.6 / 20.0)
+        // 1.53 (Cabinet approach): no negative pre-amp from the largest boost (that lowered every other band and
+        // made the sound muffled); peaks are caught by the soft limiter in process().
+        preamp = 10.0.pow(ir.musictag.core.EqCurve.preampDb(gains, bass) / 20.0)
         builtVersion = version
     }
 
@@ -58,6 +59,7 @@ class Equalizer(private val sampleRate: Int = AudioPlayer.RATE) {
             var x = s
             if (active) for (f in filters) x = f.next(x, ch)
             x *= g
+            if (active) x = ir.musictag.core.EqCurve.softLimit(x / 32768.0) * 32767.0
             val v = x.coerceIn(-32768.0, 32767.0).toInt()
             buf[i] = (v and 0xFF).toByte()
             buf[i + 1] = ((v shr 8) and 0xFF).toByte()

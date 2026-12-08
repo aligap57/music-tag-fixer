@@ -66,6 +66,8 @@ object Playback {
     @Volatile private var usingSnapshot = false
     @Volatile private var pausedForWrite = false
     private var snapshotFile: File? = null
+    /** Queue index whose item currently points at [snapshotFile] (restored to the real file when playback moves on). */
+    private var snapshotIndex = -1
     private var ticker: Job? = null
     private var displayJob: Job? = null
     private var appContext: Context? = null
@@ -118,7 +120,14 @@ object Playback {
         shuffle.value = player.shuffleModeEnabled
         repeatMode.value = player.repeatMode
         if (song != null && song.id != current.value?.id) {
+            // 1.53: the song that was playing from a private snapshot during a write gets its real file back in the queue.
+            val prev = current.value
+            if (usingSnapshot && prev != null && snapshotIndex >= 0) {
+                QueueSwap.restoreAt(player, snapshotIndex, prev.toMediaItem())
+            }
+            snapshotIndex = -1
             usingSnapshot = false
+        snapshotIndex = -1
             pausedForWrite = false
             current.value = song
             title.value = song.title ?: song.displayName
@@ -159,6 +168,7 @@ object Playback {
         val i = index.coerceIn(0, songs.lastIndex)
         queue.value = songs
         usingSnapshot = false
+        snapshotIndex = -1
         pausedForWrite = false
         if (Build.VERSION.SDK_INT >= 33) wantsNotifications.value = true
         ensure(context) { c ->
@@ -288,6 +298,7 @@ object Playback {
         album.value = ""
         nowPlayingOpen.value = false
         usingSnapshot = false
+        snapshotIndex = -1
         pausedForWrite = false
         snapshotFile?.delete()
         snapshotFile = null
@@ -324,8 +335,8 @@ object Playback {
                     .setMediaId(song.id.toString())
                     .setMediaMetadata(state.third ?: song.toMetadata())
                     .build()
-                c.setMediaItem(item, state.first)
-                c.prepare()
+                // 1.53: replace only the current queue entry (playlist, index, shuffle/repeat stay).
+                snapshotIndex = QueueSwap.replaceCurrent(c, item, state.first)
                 if (state.second) c.play()
                 usingSnapshot = true
             }
@@ -352,8 +363,8 @@ object Playback {
                     val c = controller
                     if (c != null) {
                         val pos = c.currentPosition
-                        c.setMediaItem(song.toMediaItem(), pos)
-                        c.prepare()
+                        // 1.53: was setMediaItem(), which threw away the playlist after any tag / lyrics write.
+                        QueueSwap.replaceCurrent(c, song.toMediaItem(), pos)
                         c.play()
                     }
                     pausedForWrite = false

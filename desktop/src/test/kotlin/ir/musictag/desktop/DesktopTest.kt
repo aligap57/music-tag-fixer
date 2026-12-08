@@ -185,3 +185,36 @@ class ModelTest {
         } finally { System.clearProperty("mtf.log.dir") }
     }
 }
+
+/** 1.53: raising bass must not lower the rest of the spectrum (old code applied -0.6*maxBoost dB to everything). */
+class EqualizerBassTest {
+    private fun rms(buf: ByteArray): Double {
+        var s = 0.0; var n = 0
+        for (i in 0 until buf.size step 2) { val v = ((buf[i].toInt() and 0xFF) or (buf[i + 1].toInt() shl 8)).toShort().toDouble(); s += v * v; n++ }
+        return kotlin.math.sqrt(s / n)
+    }
+    private fun sine(hz: Double, amp: Double): ByteArray {
+        val frames = 44100; val b = ByteArray(frames * 4)
+        for (f in 0 until frames) {
+            val v = (amp * kotlin.math.sin(2 * Math.PI * hz * f / 44100)).toInt()
+            for (ch in 0 until 2) { val o = f * 4 + ch * 2; b[o] = (v and 0xFF).toByte(); b[o + 1] = (v shr 8).toByte() }
+        }
+        return b
+    }
+
+    @Test fun bassBoostKeepsOneKilohertzLevel() {
+        val ref = sine(1000.0, 8000.0); val before = rms(ref)
+        val eq = Equalizer(44100); eq.enabled = true; eq.set(listOf(8f, 0f, 0f, 0f, 0f), 1000)
+        val buf = ref.copyOf(); eq.process(buf, buf.size, 1f)
+        val dB = 20 * kotlin.math.log10(rms(buf) / before)
+        assertTrue("1 kHz changed by $dB dB", abs(dB) < 0.5)
+    }
+
+    @Test fun loudBoostedBassDoesNotHardClip() {
+        val eq = Equalizer(44100); eq.enabled = true; eq.set(listOf(12f, 0f, 0f, 0f, 0f), 1000)
+        val buf = sine(50.0, 30000.0); eq.process(buf, buf.size, 1f)
+        var peak = 0
+        for (i in 0 until buf.size step 2) peak = maxOf(peak, abs(((buf[i].toInt() and 0xFF) or (buf[i + 1].toInt() shl 8)).toShort().toInt()))
+        assertTrue("peak $peak", peak < 32767)
+    }
+}
