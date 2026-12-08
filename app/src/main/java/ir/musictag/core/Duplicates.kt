@@ -5,7 +5,7 @@ object Duplicates {
     data class Item(val id: Long, val title: String?, val artist: String?, val durationMs: Long, val fileName: String, val sizeBytes: Long = -1)
 
     const val TOLERANCE_MS = 2_000L
-    private val noise = Regex("\\s*[\\[(](?:official|lyrics?|audio|hq|hd|320|128|mp3|kbps|video|clip|music video)[^\\])]*[\\])]", RegexOption.IGNORE_CASE)
+    private val noise = Regex("\\s*[\\[\\(](?:official|lyrics?|audio|hq|hd|320|128|mp3|kbps|video|clip|music video)[^\\]\\)]*[\\]\\)]", RegexOption.IGNORE_CASE)
     private val featRe = Regex("\\s+(?:feat\\.?|ft\\.?|featuring)\\s+.*$", RegexOption.IGNORE_CASE)
 
     /** Title + artist key; falls back to the file name (without extension / track number) when tags are missing. */

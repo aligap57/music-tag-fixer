@@ -50,7 +50,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         runCatching { applyNightMode(Settings(this).theme) }
         super.onCreate(savedInstanceState)
-        installCrashLog()
+        CrashReporter.showPendingIfAny(this)
         hasPermission = checkPermission()
         if (hasPermission && vm.songs.value.isEmpty()) vm.reload()
         Notifications.refreshIdle(this)
@@ -87,16 +87,6 @@ class MainActivity : AppCompatActivity() {
                 if (!hasPermission) PermissionScreen { requestPermissions() }
                 else AppShell(vm)
             }
-        }
-    }
-
-    private fun installCrashLog() {
-        val prev = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching {
-                java.io.File(filesDir, "last-crash.txt").writeText(error.stackTraceToString().take(8000))
-            }
-            prev?.uncaughtException(thread, error)
         }
     }
 

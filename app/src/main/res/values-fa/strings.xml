@@ -546,4 +546,10 @@
     <string name="widget_name">پلیر Music Tag Fixer</string>
     <string name="widget_desc">کاور، نام آهنگ و کنترل پخش</string>
     <string name="widget_nothing">چیزی پخش نمی‌شود</string>
+    <string name="crash_title">برنامه بسته شد</string>
+    <string name="crash_hint">این متن را کپی یا ارسال کنید و برای سازنده بفرستید. یک نسخه‌اش هم با اسم MusicTagFixer-crash.txt در پوشهٔ Downloads ذخیره شده است.</string>
+    <string name="crash_copy">کپی</string>
+    <string name="crash_copied">کپی شد</string>
+    <string name="crash_share">ارسال</string>
+    <string name="crash_close">بستن</string>
 </resources>

@@ -27,7 +27,7 @@ class AdStripper(rules: List<String> = DEFAULT_RULES) {
 
     private val nameRe: Regex? = names.takeIf { it.isNotEmpty() }?.let { list ->
         val alts = list.sortedByDescending { it.length }.joinToString("|") { nameToPattern(it) }
-        Regex("(?<![\\p{L}\\p{N}])(?:www\\.)?(?:$alts)(?:\\.(?:$TLD))?(?![\\p{L}\\p{N}])", setOf(RegexOption.IGNORE_CASE))
+        runCatching { Regex("(?<![\\p{L}\\p{N}])(?:www\\.)?(?:$alts)(?:\\.(?:$TLD))?(?![\\p{L}\\p{N}])", setOf(RegexOption.IGNORE_CASE)) }.getOrNull()
     }
 
     /** Cleans one tag value; returns the original when nothing looked like junk. Blank result = the whole value was junk. */
@@ -110,30 +110,34 @@ class AdStripper(rules: List<String> = DEFAULT_RULES) {
             "پاپیل موزیک", "موزیک فا", "رز موزیک", "نیک موزیک", "آهنگستان", "بیا موزیک",
         )
 
+        /** Android's regex engine (ICU) is stricter than the JVM's: a built-in pattern that fails must never crash the app. */
+        private fun rx(p: String, vararg o: RegexOption): Regex =
+            runCatching { Regex(p, o.toSet()) }.getOrElse { Regex("(?!)") }
+
         private const val OPEN = "\\[\\(\\{【«<"
-        private val BRACKETS = Regex("\\[([^\\[\\]]*)]|\\(([^()]*)\\)|\\{([^{}]*)}|【([^【】]*)】|«([^«»]*)»|<([^<>]*)>")
-        private val EMPTY_BRACKETS = Regex("\\[\\s*[-_|:.,~]*\\s*]|\\(\\s*[-_|:.,~]*\\s*\\)|\\{\\s*}|【\\s*】|«\\s*»|<\\s*>")
-        private val URL = Regex("(?:https?://|www\\.)\\S+|\\bt\\.me/\\S+", RegexOption.IGNORE_CASE)
-        private val EMAIL = Regex("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+")
+        private val BRACKETS = rx("\\[([^\\[\\]]*)\\]|\\(([^\\(\\)]*)\\)|\\{([^\\{\\}]*)\\}|【([^【】]*)】|«([^«»]*)»|<([^<>]*)>")
+        private val EMPTY_BRACKETS = rx("\\[\\s*[\\-_|:.,~]*\\s*\\]|\\(\\s*[\\-_|:.,~]*\\s*\\)|\\{\\s*\\}|【\\s*】|«\\s*»|<\\s*>")
+        private val URL = rx("(?:https?://|www\\.)\\S+|\\bt\\.me/\\S+", RegexOption.IGNORE_CASE)
+        private val EMAIL = rx("[\\w.+\\-]+@[\\w\\-]+(?:\\.[\\w\\-]+)+")
         /** label(.label).tld, label at least 2 chars and containing a letter; not "Mr. X" (space) or "will.i.am" (tld list). */
-        private val DOMAIN = Regex("(?<![\\p{L}\\p{N}@.])(?:[\\p{L}\\p{N}][\\p{L}\\p{N}-]*\\.)*[\\p{L}\\p{N}][\\p{L}\\p{N}-]+\\.(?:$TLD)(?:/\\S*)?(?![\\p{L}\\p{N}])",
+        private val DOMAIN = rx("(?<![\\p{L}\\p{N}@.])(?:[\\p{L}\\p{N}][\\p{L}\\p{N}\\-]*\\.)*[\\p{L}\\p{N}][\\p{L}\\p{N}\\-]+\\.(?:$TLD)(?:/\\S*)?(?![\\p{L}\\p{N}])",
             RegexOption.IGNORE_CASE)
-        private val HANDLE = Regex("(?<![\\p{L}\\p{N}_])@[A-Za-z][A-Za-z0-9_]{2,}")
-        private const val TAIL = "[^\\[\\](){}【】«»\\n|]*"
+        private val HANDLE = rx("(?<![\\p{L}\\p{N}_])@[A-Za-z][A-Za-z0-9_]{2,}")
+        private const val TAIL = "[^\\[\\]\\(\\)\\{\\}【】«»\\n|]*"
         private val PROMO = listOf(
-            Regex("\\b(?:free\\s+)?download(?:ed)?\\s+(?:from|at|on|by|in)\\b$TAIL", RegexOption.IGNORE_CASE),
-            Regex("\\b(?:free|direct)\\s+download\\b$TAIL", RegexOption.IGNORE_CASE),
-            Regex("\\b(?:uploaded|ripped|encoded)\\s+by\\b$TAIL", RegexOption.IGNORE_CASE),
-            Regex("\\b(?:join|follow)\\s+(?:us|our\\s+channel)\\b$TAIL", RegexOption.IGNORE_CASE),
-            Regex("\\btelegram\\s*(?:channel|:)$TAIL", RegexOption.IGNORE_CASE),
-            Regex("\\b(?:visit|www)\\s*:$TAIL", RegexOption.IGNORE_CASE),
-            Regex("(?:دانلود|دریافت)\\s+(?:از|در|رایگان|آهنگ\\s+از|مستقیم)$TAIL"),
-            Regex("(?:کانال|تلگرام|اینستاگرام|سایت|وبسایت|وب‌سایت)(?:\\s+(?:تلگرام|اینستاگرام|ما|رسمی))*\\s*[:：]$TAIL"),
-            Regex("(?:عضو|جوین)\\s+(?:کانال|شوید)$TAIL"),
-            Regex("منتشر\\s+شده\\s+(?:در|توسط)$TAIL"),
+            rx("\\b(?:free\\s+)?download(?:ed)?\\s+(?:from|at|on|by|in)\\b$TAIL", RegexOption.IGNORE_CASE),
+            rx("\\b(?:free|direct)\\s+download\\b$TAIL", RegexOption.IGNORE_CASE),
+            rx("\\b(?:uploaded|ripped|encoded)\\s+by\\b$TAIL", RegexOption.IGNORE_CASE),
+            rx("\\b(?:join|follow)\\s+(?:us|our\\s+channel)\\b$TAIL", RegexOption.IGNORE_CASE),
+            rx("\\btelegram\\s*(?:channel|:)$TAIL", RegexOption.IGNORE_CASE),
+            rx("\\b(?:visit|www)\\s*:$TAIL", RegexOption.IGNORE_CASE),
+            rx("(?:دانلود|دریافت)\\s+(?:از|در|رایگان|آهنگ\\s+از|مستقیم)$TAIL"),
+            rx("(?:کانال|تلگرام|اینستاگرام|سایت|وبسایت|وب‌سایت)(?:\\s+(?:تلگرام|اینستاگرام|ما|رسمی))*\\s*[:：]$TAIL"),
+            rx("(?:عضو|جوین)\\s+(?:کانال|شوید)$TAIL"),
+            rx("منتشر\\s+شده\\s+(?:در|توسط)$TAIL"),
         )
-        private val SPACES = Regex("[ \\t\\u00A0]+")
-        private val REPEATED_SEP = Regex("(?:\\s*[-|–—~:_/]\\s*){2,}")
+        private val SPACES = rx("[ \\t\\u00A0]+")
+        private val REPEATED_SEP = rx("(?:\\s*[\\-|–—~:_/]\\s*){2,}")
         private val EDGE = charArrayOf('-', '|', '–', '—', '~', ':', '_', '/', ',', '،', '.', '•', '*', '+', ' ', '\u200c', '\u200f', '\u200e')
 
         private fun nameToPattern(name: String): String {

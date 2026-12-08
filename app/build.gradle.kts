@@ -24,8 +24,8 @@ android {
         applicationId = "ir.musictag.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 50
-        versionName = "1.48"
+        versionCode = 51
+        versionName = "1.49"
     }
 
     signingConfigs {
@@ -64,6 +64,7 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
         unitTests.all { it.maxHeapSize = "2g" }
     }
 }
@@ -85,5 +86,9 @@ dependencies {
     implementation("androidx.glance:glance-appwidget:1.1.1")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("org.json:json:20240303")
 }

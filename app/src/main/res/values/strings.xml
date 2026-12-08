@@ -547,4 +547,10 @@
     <string name="widget_name">Music Tag Fixer player</string>
     <string name="widget_desc">Cover, title and playback controls</string>
     <string name="widget_nothing">Nothing playing</string>
+    <string name="crash_title">The app crashed</string>
+    <string name="crash_hint">Copy or share this text and send it to the developer. A copy is also saved as MusicTagFixer-crash.txt in Downloads.</string>
+    <string name="crash_copy">Copy</string>
+    <string name="crash_copied">Copied</string>
+    <string name="crash_share">Share</string>
+    <string name="crash_close">Close</string>
 </resources>

@@ -151,7 +151,7 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("strip_ads", true)
         set(v) { prefs.edit().putBoolean("strip_ads", v).apply() }
     var adRules: List<String>
-        get() = prefs.getString("ad_rules", null)?.let { ir.musictag.core.AdStripper.parseRules(it) } ?: ir.musictag.core.AdStripper.DEFAULT_RULES
+        get() = runCatching { prefs.getString("ad_rules", null)?.let { ir.musictag.core.AdStripper.parseRules(it) } }.getOrNull() ?: ir.musictag.core.AdStripper.DEFAULT_RULES
         set(v) { prefs.edit().putString("ad_rules", v.joinToString("\n")).apply() }
     /** Playlists created in the app (SAF document uris, persisted read/write). */
     var ownPlaylistDocs: Set<String>

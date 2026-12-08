@@ -722,3 +722,11 @@ A modern AMOLED look and a real everyday player.
 - **Ads in tags:** «حذف تبلیغ سایت‌ها از تگ‌ها» (on by default) strips site / channel ads (`[ PapilMusic.ir ]`, `(www…)`, `@channel`, `دانلود از …`) from title, artist, album, album artist, genre and comment during Fix, plus a batch «پاک کردن تبلیغ از تگ‌ها». Editable rule list (`re:` for regex). Real names like `Mr. Mister`, `t.A.T.u.`, `(Live)`, `[Remix]` are kept.
 
 Tests: `AdStripperTest`, `M3uWriterTest`, `DuplicatesTest`, `CoverPaletteTest`, `SleepTimerTest`, `EqPresetsTest`; Paparazzi `Preview148ScreenshotTest` (+ 320 dp / ×1.3 variant) → `dist/preview-1.48-*.png`.
+
+## 1.49 (versionCode 51)
+
+Fixes 1.48 closing right after launch.
+
+- **Cause (reproduced on an Android 14 emulator, upgrading 1.47 → 1.48):** `MainViewModel` read the ad-rule list, which initialised `AdStripper`. Its bracket / `{}` regular expressions were valid for the JVM (where the unit tests run) but Android's ICU regex engine rejected them (`PatternSyntaxException`), so the app died in `MainActivity.onCreate` before drawing anything. All patterns now escape brackets, braces and hyphens, a built-in pattern that still fails can no longer crash the app, and the ad-rule setting is read defensively.
+- **Crash report:** `CrashReporter` (installed in `App.onCreate`) saves the stack trace to `files/last-crash.txt` and `Downloads/MusicTagFixer-crash.txt`, and opens `CrashReportActivity` (plain Views, own process, no Compose / theme dependency) with Copy and Share buttons. If it cannot open right after the crash, the next launch shows it.
+- Tests: Robolectric cold-start tests (`StartupTest`, `StartupComposeTest`, API 34/35, night mode, 1.47-style prefs).
