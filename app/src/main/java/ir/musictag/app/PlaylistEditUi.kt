@@ -149,7 +149,7 @@ fun PlaylistEditor(vm: MainViewModel, view: PlaylistView, onClose: () -> Unit) {
                     Button(onClick = { vm.savePlaylist(view, rows); onClose() }, enabled = dirty && !vm.playlistBusy.value,
                         modifier = Modifier.padding(end = 8.dp)) { Text(stringResource(R.string.playlist_save), maxLines = 1, softWrap = false) }
                 },
-                colors = appBarColors(), windowInsets = WindowInsets(0),
+                colors = appBarColors(), windowInsets = WindowInsets.statusBars,
             )
         },
         contentWindowInsets = WindowInsets(0),

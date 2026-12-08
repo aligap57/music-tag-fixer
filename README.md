@@ -730,3 +730,10 @@ Fixes 1.48 closing right after launch.
 - **Cause (reproduced on an Android 14 emulator, upgrading 1.47 → 1.48):** `MainViewModel` read the ad-rule list, which initialised `AdStripper`. Its bracket / `{}` regular expressions were valid for the JVM (where the unit tests run) but Android's ICU regex engine rejected them (`PatternSyntaxException`), so the app died in `MainActivity.onCreate` before drawing anything. All patterns now escape brackets, braces and hyphens, a built-in pattern that still fails can no longer crash the app, and the ad-rule setting is read defensively.
 - **Crash report:** `CrashReporter` (installed in `App.onCreate`) saves the stack trace to `files/last-crash.txt` and `Downloads/MusicTagFixer-crash.txt`, and opens `CrashReportActivity` (plain Views, own process, no Compose / theme dependency) with Copy and Share buttons. If it cannot open right after the crash, the next launch shows it.
 - Tests: Robolectric cold-start tests (`StartupTest`, `StartupComposeTest`, API 34/35, night mode, 1.47-style prefs).
+
+## 1.50 (versionCode 52)
+
+- **Top bar under the status bar (fixed):** since 1.48 the top bars of Library, Player, Settings, Library tools and the playlist editor used `windowInsets = WindowInsets(0)`, and the bottom navigation bar too. Android 15 draws apps edge-to-edge, so the title and icons were drawn under the clock and status icons. The top bars now use `WindowInsets.statusBars`, the bottom navigation bar `WindowInsets.navigationBars`, and `MainActivity` calls `enableEdgeToEdge()` so older Android versions behave the same. The permission screen and the large dialogs (trace results, review, song details, lyrics editor, tag editor, LRC preview) get `safeDrawingPadding()`. Status-bar icons stay light on Dark/AMOLED and dark on the light theme.
+- **«Already fixed» badge:** shown as a compact green check icon only (the text remains the accessibility label), so song titles get the row width.
+
+Tests: `InsetsTest` (Robolectric, API 35, simulated 132 px status bar: the title moved from y 47 to y 179; bottom-nav labels end above the navigation bar; icon colour per theme).

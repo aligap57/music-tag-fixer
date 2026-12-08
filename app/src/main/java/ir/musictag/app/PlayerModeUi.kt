@@ -165,7 +165,7 @@ fun PlayerFrame(
                     IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh)) }
                     actions()
                 },
-                colors = appBarColors(), windowInsets = WindowInsets(0),
+                colors = appBarColors(), windowInsets = WindowInsets.statusBars,
             )
         },
         bottomBar = { Column(Modifier.fillMaxWidth()) { bottom() } },

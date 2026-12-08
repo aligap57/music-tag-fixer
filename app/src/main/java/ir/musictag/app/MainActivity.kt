@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +51,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         runCatching { applyNightMode(Settings(this).theme) }
         super.onCreate(savedInstanceState)
+        // 1.50: Android 15 (targetSdk 35) draws the app edge-to-edge anyway; do the same on older versions so every screen
+        // gets the same system-bar insets and pads for them (TopAppBar = statusBars, bottom navigation = navigationBars).
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+        )
         CrashReporter.showPendingIfAny(this)
         hasPermission = checkPermission()
         if (hasPermission && vm.songs.value.isEmpty()) vm.reload()

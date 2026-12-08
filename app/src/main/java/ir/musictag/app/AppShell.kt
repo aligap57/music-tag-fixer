@@ -14,6 +14,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -105,7 +107,7 @@ fun AppShell(vm: MainViewModel) {
 @Composable
 fun AppNavigationBar(tab: AppTab, onSelect: (AppTab) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    NavigationBar(containerColor = scheme.surfaceContainer, tonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
+    NavigationBar(containerColor = scheme.surfaceContainer, tonalElevation = 0.dp, windowInsets = WindowInsets.navigationBars) {
         val colors = NavigationBarItemDefaults.colors(
             selectedIconColor = scheme.onPrimaryContainer, selectedTextColor = scheme.onSurface,
             indicatorColor = scheme.primaryContainer, unselectedIconColor = scheme.onSurfaceVariant,
@@ -140,7 +142,7 @@ fun SettingsScreen(vm: MainViewModel) {
     BackHandler { browse.setSettingsOpen(false) }
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(R.string.settings), fontWeight = FontWeight.Bold) }, colors = appBarColors(),
-            windowInsets = WindowInsets(0)) },
+            windowInsets = WindowInsets.statusBars) },
         contentWindowInsets = WindowInsets(0),
     ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { SettingsContent(vm, onDismiss = { browse.setSettingsOpen(false) }) } }
 }

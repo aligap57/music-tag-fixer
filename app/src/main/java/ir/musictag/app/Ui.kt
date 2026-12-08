@@ -64,7 +64,7 @@ private val mutedColor @Composable get() = MaterialTheme.colorScheme.onSurfaceVa
 
 @Composable
 fun PermissionScreen(onRequest: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center,
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Default.Star, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(72.dp))
         Spacer(Modifier.height(16.dp))
@@ -169,7 +169,7 @@ fun MainScreen(vm: MainViewModel) {
                         }
                     }
                 },
-                colors = appBarColors(), windowInsets = WindowInsets(0),
+                colors = appBarColors(), windowInsets = WindowInsets.statusBars,
             )
         },
         bottomBar = {
@@ -699,10 +699,9 @@ private fun SongRow(song: Song, checked: Boolean, status: SongStatus?, mark: ir.
             TextButton(onClick = onFullScan, enabled = enabled, contentPadding = PaddingValues(horizontal = 6.dp)) {
                 Text(stringResource(R.string.full_scan_short), style = MaterialTheme.typography.labelSmall)
             }
-        } else if (status == null && mark != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.CheckCircle, null, tint = successColor, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(2.dp))
-            Text(stringResource(R.string.already_fixed), style = MaterialTheme.typography.labelSmall, color = successColor)
+        } else if (status == null && mark != null) Box(Modifier.padding(horizontal = 4.dp).size(28.dp), contentAlignment = Alignment.Center) {
+            // 1.50: icon only, so the title keeps the row width (the text is still the accessibility label).
+            Icon(Icons.Default.CheckCircle, stringResource(R.string.already_fixed), tint = successColor, modifier = Modifier.size(22.dp))
         } else if (status == null && probable) Row(verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.widthIn(max = 120.dp)) {
             Icon(Icons.Default.Info, null, tint = probableColor, modifier = Modifier.size(18.dp))
@@ -824,7 +823,7 @@ private fun traitLabel(t: ir.musictag.core.LegacyTrace.Trait): String = stringRe
 private fun TraceResultsDialog(vm: MainViewModel, list: List<Song>, onDismiss: () -> Unit) {
     val busy = vm.legacyBusy.value
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f), shape = RoundedCornerShape(16.dp)) {
+        Surface(Modifier.fillMaxWidth(0.94f).safeDrawingPadding().fillMaxHeight(0.88f), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.trace_results_title, list.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
@@ -910,7 +909,7 @@ fun ReviewContent(
     onReject: () -> Unit, onAccept: () -> Unit, onAcceptFileTitle: () -> Unit, onEditTags: () -> Unit, onCancel: () -> Unit,
 ) {
     val proposed = entry.candidates.getOrNull(idx)
-    Surface(Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
+    Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1381,7 +1380,7 @@ private fun SongDetailDialog(song: Song, status: SongStatus?, player: TracklistP
     val fileLyrics = if (lyricsState?.hasSynced == true) lyricsState?.editorText else lyricsState?.plain
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         run {
-            Surface(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f), shape = RoundedCornerShape(16.dp)) {
+            Surface(Modifier.fillMaxWidth(0.94f).safeDrawingPadding().fillMaxHeight(0.88f), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
                     val done = status as? SongStatus.Done
                     val info = done?.info
@@ -1595,7 +1594,7 @@ private fun LyricsEditorDialog(vm: MainViewModel, song: Song, onDismiss: () -> U
     val busy = vm.lyricsBusy.value
     val isLrc = remember(text) { ir.musictag.core.Lyrics.isLrc(text) }
     Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
+        Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.edit_lyrics), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(song.title ?: song.displayName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1709,7 +1708,7 @@ private fun LyricsConvertButtons(vm: MainViewModel, song: Song, state: ir.musict
 private fun LrcPreviewDialog(lrc: String, busy: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit,
                              titleRes: Int = R.string.lyrics_lrc_preview_title, captionRes: Int? = null) {
     Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
+        Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 Text(stringResource(titleRes), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 if (captionRes != null) {
@@ -1763,7 +1762,7 @@ internal fun TagEditorDialog(vm: MainViewModel, song: Song, onDismiss: () -> Uni
     }
     val busy = vm.tagsBusy.value
     Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
+        Surface(Modifier.fillMaxWidth(0.96f).safeDrawingPadding().fillMaxHeight(0.9f), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.edit_tags), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(song.displayName, style = MaterialTheme.typography.bodySmall, color = mutedColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
