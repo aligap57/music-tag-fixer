@@ -44,6 +44,40 @@ jobs:
           "$ff" -hide_banner -version | head -n 1
           codesign -dv "$ff" 2>&1 || true
 
+      # Runs the built .app on the macOS runner with the scripted self-test (SelfTest.kt): loads generated
+      # songs, removes a site ad, edits tags, writes synced lyrics, plays on a null sink, takes screenshots.
+      - name: Self-test the app on macOS
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          app=$(find desktop/build/compose/binaries -maxdepth 4 -name "*.app" | head -n 1)
+          ff=desktop/packaging/macos/ffmpeg
+          T="$RUNNER_TEMP/mtf"; mkdir -p "$T/music" "$T/out" "$T/cfg" "$T/logs"
+          "$ff" -v error -f lavfi -i "color=c=0x5b2bd6:s=600x600" -frames:v 1 "$T/cover.jpg"
+          tone() { "$ff" -v error -y -f lavfi -i "sine=frequency=330:duration=$2:sample_rate=44100" -i "$T/cover.jpg" -map 0:a -map 1:v -c:v mjpeg -disposition:v attached_pic "${@:3}" "$T/music/$1"; }
+          tone "01 - Midnight Drive.mp3" 40 -c:a libmp3lame -id3v2_version 3 -metadata title="midnight drive" -metadata artist="neon lights"
+          tone "Shab [ PapilMusic.ir ].mp3" 15 -c:a libmp3lame -id3v2_version 3 -metadata title="Shab [ PapilMusic.ir ]" -metadata artist="Ebi"
+          tone "Sunrise.flac" 15 -c:a flac -metadata title="Sunrise" -metadata artist="Aurora Fields"
+          printf '#EXTM3U\n01 - Midnight Drive.mp3\nSunrise.flac\n' > "$T/music/Road Trip.m3u8"
+          export MTF_SELFTEST_DIR="$T/music" MTF_SELFTEST_OUT="$T/out" MTF_CONFIG_DIR="$T/cfg" MTF_LOG_DIR="$T/logs" MTF_AUDIO_SINK=null
+          "$app/Contents/MacOS/Music Tag Fixer" > "$T/out/stdout.txt" 2>&1 &
+          pid=$!
+          for i in $(seq 1 180); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          kill $pid 2>/dev/null || true
+          wait $pid; code=$?
+          cat "$T/out/report.txt" 2>/dev/null || tail -n 80 "$T/out/stdout.txt"
+          cp -R "$T/logs" "$T/out/" 2>/dev/null || true
+          echo "exit=$code"
+          test "$code" = "0"
+
+      - name: Upload self-test output
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: mac-selftest
+          path: ${{ runner.temp }}/mtf/out
+          if-no-files-found: ignore
+
       - name: Locate and rename dmg
         run: |
           set -euo pipefail
