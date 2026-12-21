@@ -14,11 +14,11 @@ object DesktopCoverNormalizer : CoverNormalizer {
     private const val MAX_EDGE = 1200
 
     override fun normalize(data: ByteArray): Pair<ByteArray, String>? {
-        if (data.size > 3 && data[0] == 0xFF.toByte() && data[1] == 0xD8.toByte() && data.size <= MAX) {
-            val img = read(data) ?: return null
-            if (maxOf(img.width, img.height) <= MAX_EDGE) return data to "image/jpeg"
-        }
         val img = read(data) ?: return null
+        if (data.size > 3 && data[0] == 0xFF.toByte() && data[1] == 0xD8.toByte() && data.size <= MAX &&
+            maxOf(img.width, img.height) <= MAX_EDGE) {
+            return data to "image/jpeg"
+        }
         val scaled = scale(img, MAX_EDGE)
         var q = 0.90f
         while (q >= 0.50f) {

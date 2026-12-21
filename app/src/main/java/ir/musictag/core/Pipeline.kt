@@ -184,28 +184,73 @@ object Recognizer {
         "text" -> "Deezer/iTunes"; else -> id
     }
 
+    /** Runs [bg] on a daemon thread while [fg] runs on the caller thread, propagating [CancelToken] and cancellation. */
+    private fun runParallel(fg: () -> Unit, bg: () -> Unit) {
+        val token = CancelToken.current()
+        var bgErr: Throwable? = null
+        val t = Thread({
+            try {
+                if (token != null) CancelToken.runWith(token, bg) else bg()
+            } catch (e: Throwable) {
+                bgErr = e
+            }
+        }, "mtf-enrich").apply { isDaemon = true; start() }
+        var fgErr: Throwable? = null
+        try {
+            fg()
+        } catch (e: Throwable) {
+            fgErr = e
+        } finally {
+            try { t.join() } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        }
+        if (fgErr != null) throw fgErr
+        if (bgErr is java.util.concurrent.CancellationException) throw bgErr!!
+    }
+
     fun enrichAndFetchCover(info: TrackInfo, normalizer: CoverNormalizer, wantLyrics: Boolean = true, fileName: String? = null) {
         // The recognizer's own album (Shazam metadata / text search) is one candidate among the catalogs'.
         info.album?.takeIf { it.isNotBlank() }?.let { info.albumCandidates.add(AlbumCandidate(it, info.year, info.source ?: "shazam", coverUrl = info.coverUrl)) }
-        ITunes.enrich(info)
-        try { Deezer.enrich(info) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (_: Exception) {}
+        // Run iTunes and Deezer in parallel on separate snapshots, then merge deterministically (iTunes precedence).
+        val dz = info.copy(albumCandidates = mutableListOf(), altNames = mutableListOf())
+        runParallel(
+            fg = { ITunes.enrich(info) },
+            bg = { try { Deezer.enrich(dz) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (_: Exception) {} },
+        )
+        if (info.album == null) info.album = dz.album
+        if (info.year == null) info.year = dz.year
+        if (info.genre == null) info.genre = dz.genre
+        if (info.deezerCover == null) info.deezerCover = dz.deezerCover
+        if (info.deezerAlbumId == null) info.deezerAlbumId = dz.deezerAlbumId
+        MatchCheck.closest(listOfNotNull(info.catalogDurationSec, dz.catalogDurationSec), info.durationSec)?.let { info.catalogDurationSec = it }
+        info.albumCandidates.addAll(dz.albumCandidates)
+        dz.altNames.forEach { (a, t) -> Lyrics.noteAltName(info, a, t) }
         // Original studio album / single over compilations, earliest year.
         val chosen = AlbumChooser.apply(info)
-        if (wantLyrics) try { Lyrics.fetchLrclib(info, fileName) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (_: Exception) {}
         val candidates = LinkedHashSet<String>()
         // The chosen album's own cover first.
         chosen?.takeIf { it.source == "itunes" || it.source == "deezer" }?.coverUrl?.let { url -> if (chosen.source == "itunes" || url.contains("mzstatic")) candidates.addAll(ITunes.artworkSizes(url)) else candidates.add(url) }
         info.itunesArtwork?.let { candidates.addAll(ITunes.artworkSizes(it)) }
         info.deezerCover?.let { candidates.add(it) }
         info.coverUrl?.let { candidates.add(it) }
-        for (url in candidates) {
-            CancelToken.checkCurrent()
-            val resp = try { Http.request(url, timeoutMs = 25000, maxBytes = 6 * 1024 * 1024) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Exception) { null } ?: continue
-            if (resp.code != 200 || resp.body.isEmpty()) continue
-            val norm = normalizer.normalize(resp.body) ?: continue
-            info.coverData = norm.first
-            info.coverMime = norm.second
-            return
+        fun fetchCover() {
+            for (url in candidates) {
+                CancelToken.checkCurrent()
+                val resp = try { Http.request(url, timeoutMs = 25000, maxBytes = 6 * 1024 * 1024) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (_: Exception) { null } ?: continue
+                if (resp.code != 200 || resp.body.isEmpty()) continue
+                val norm = normalizer.normalize(resp.body) ?: continue
+                info.coverData = norm.first
+                info.coverMime = norm.second
+                return
+            }
+        }
+        // Lyrics (LRCLIB) and cover art download are independent: run them in parallel.
+        if (wantLyrics) {
+            runParallel(
+                fg = { fetchCover() },
+                bg = { try { Lyrics.fetchLrclib(info, fileName) } catch (e: java.util.concurrent.CancellationException) { throw e } catch (_: Exception) {} },
+            )
+        } else {
+            fetchCover()
         }
     }
 }

@@ -17,6 +17,8 @@ import kotlin.system.exitProcess
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+    System.setProperty("http.keepAlive", "true")
+    System.setProperty("http.maxConnections", "16")
     if (System.getenv("MTF_SOFTWARE_RENDER") == "1") System.setProperty("skiko.renderApi", "SOFTWARE")
     CrashLog.install()
     try {
@@ -45,7 +47,7 @@ fun main() {
                     onKeyEvent = { handleKey(model, it) },
                 ) {
                     window.minimumSize = java.awt.Dimension(980, 640)
-                    AppTheme(model.theme, I18n.lang) { App(model, window) }
+                    AppTheme(model.theme, I18n.lang, model.accent) { App(model, window) }
                 }
             }
         }

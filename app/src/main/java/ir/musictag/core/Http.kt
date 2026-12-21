@@ -33,14 +33,18 @@ object Http {
             conn.setRequestProperty("User-Agent", userAgent)
             for ((k, v) in headers) conn.setRequestProperty(k, v)
             val token = CancelToken.current()
+            var keepAlive = false
             val result: HttpResponse? = try {
-                if (token != null) token.withHook({ conn.disconnect() }) { exchange(conn, body, maxBytes) }
+                val r = if (token != null) token.withHook({ conn.disconnect() }) { exchange(conn, body, maxBytes) }
                 else exchange(conn, body, maxBytes)
+                // Only reuse the socket when the response stream was cleanly read and closed.
+                keepAlive = r != null
+                r
             } catch (e: IOException) {
                 CancelToken.checkCurrent() // a cancel-triggered disconnect surfaces as IOException
                 throw e
             } finally {
-                conn.disconnect()
+                if (!keepAlive) conn.disconnect()
             }
             if (result != null) return result
             current = URL(URL(current), conn.getHeaderField("Location")).toString()

@@ -125,7 +125,7 @@ private fun LibraryMenu(model: AppModel, selected: List<SongItem>) {
             })
             DropdownMenuItem(text = { Text(S.rescan) }, onClick = { open = false; model.reload() })
             HorizontalDivider()
-            DropdownMenuItem(text = { Text(S.playSelection) }, enabled = targets.isNotEmpty(), onClick = { open = false; model.player.playSongs(targets); model.section = Section.PLAYER })
+            DropdownMenuItem(text = { Text(S.playSelection) }, enabled = targets.isNotEmpty(), onClick = { open = false; model.player.playSongs(targets); model.navigateTo(Section.PLAYER, tab = 0) })
             DropdownMenuItem(text = { Text(S.addToQueue) }, enabled = targets.isNotEmpty(), onClick = { open = false; model.player.enqueue(targets) })
             DropdownMenuItem(text = { Text(S.addToPlaylist) }, enabled = selected.isNotEmpty(), onClick = { open = false; addTo = true })
             DropdownMenuItem(text = { Text(S.newPlaylistFromSelection) }, enabled = selected.isNotEmpty(), onClick = { open = false; newPl = true })

@@ -28,12 +28,13 @@ import ir.musictag.core.M3uWriter
 @Composable
 fun PlaylistsScreen(model: AppModel) {
     val pm = model.playlists
-    var selectedPath by remember { mutableStateOf<String?>(null) }
+    val selectedPath = model.selectedPlaylistPath
     var creating by remember { mutableStateOf(false) }
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(300.dp).fillMaxHeight().background(c.surfaceContainerLowest).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (model.canGoBack) BackButton({ model.goBack() }, label = null)
                 Text(S.playlists, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 if (pm.loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             }
@@ -48,7 +49,7 @@ fun PlaylistsScreen(model: AppModel) {
                     Column(
                         Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(12.dp))
                             .background(if (sel) c.secondaryContainer else Color.Transparent)
-                            .clickable { selectedPath = pl.file.path }.padding(horizontal = 12.dp, vertical = 10.dp),
+                            .clickable { model.selectedPlaylistPath = pl.file.path }.padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
                         Text(pl.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val n = pl.songIds.count { it != null }
@@ -63,12 +64,12 @@ fun PlaylistsScreen(model: AppModel) {
         if (view == null) {
             EmptyState(if (pm.lists.isEmpty()) S.noPlaylists else S.pickPlaylist, S.playlistsHint)
         } else {
-            PlaylistEditor(model, view) { selectedPath = null }
+            PlaylistEditor(model, view) { model.selectedPlaylistPath = null }
         }
     }
     if (creating) TextInputDialog(S.newPlaylist, "", S.create, { creating = false }) { name ->
         pm.create(name, model.selectedSongs())
-        model.playlists.folder()?.let { selectedPath = java.io.File(it, M3uWriter.fileNameFor(name)).canonicalPath }
+        model.playlists.folder()?.let { model.selectedPlaylistPath = java.io.File(it, M3uWriter.fileNameFor(name)).canonicalPath }
     }
 }
 
@@ -92,11 +93,11 @@ private fun PlaylistEditor(model: AppModel, view: PlaylistView, onGone: () -> Un
                 Text(S.playlistSummary.format(rows.size, formatTime(total)) + (if (!view.editable) " · " + S.savesAsM3u8 else ""),
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             }
-            Button(onClick = { model.player.playSongs(rows.mapNotNull { it.song }.distinctBy { it.id }); model.section = Section.PLAYER }, enabled = rows.any { it.song != null }) { Text(S.playAll) }
+            Button(onClick = { model.player.playSongs(rows.mapNotNull { it.song }.distinctBy { it.id }); model.navigateTo(Section.PLAYER, tab = 0) }, enabled = rows.any { it.song != null }) { Text(S.playAll) }
             Spacer(Modifier.width(6.dp))
             OutlinedButton(onClick = {
                 if (!model.player.shuffle) model.player.toggleShuffle()
-                model.player.playSongs(rows.mapNotNull { it.song }.distinctBy { it.id }); model.section = Section.PLAYER
+                model.player.playSongs(rows.mapNotNull { it.song }.distinctBy { it.id }); model.navigateTo(Section.PLAYER, tab = 0)
             }, enabled = rows.any { it.song != null }) { Text(S.shuffle) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 10.dp)) {

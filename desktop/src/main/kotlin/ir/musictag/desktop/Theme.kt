@@ -62,13 +62,19 @@ fun schemeFor(mode: ThemeMode, systemDark: Boolean): ColorScheme = when (mode) {
 }
 
 @Composable
-fun AppTheme(mode: ThemeMode, lang: Lang, content: @Composable () -> Unit) {
-    val colors = schemeFor(mode, isSystemInDarkTheme())
-    val light = colors === WhiteColors
+fun AppTheme(mode: ThemeMode, lang: Lang, accent: String = DesktopAccent.VIOLET, content: @Composable () -> Unit) {
+    val base = schemeFor(mode, isSystemInDarkTheme())
+    val light = base === WhiteColors
+    val colors = DesktopAccent.apply(base, dark = !light, saved = accent)
+    val tones = DesktopAccent.tonesFor(dark = !light, saved = accent)
     val status = if (light) StatusColors(Color(0xFF1B7F3B), Color(0xFF9A6200), Color(0xFFB3261E))
     else StatusColors(Color(0xFF7BD88F), Color(0xFFFFC857), Color(0xFFFF8A80))
     val dir = if (lang == Lang.FA) LayoutDirection.Rtl else LayoutDirection.Ltr
-    CompositionLocalProvider(LocalLayoutDirection provides dir, LocalStatusColors provides status) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides dir,
+        LocalStatusColors provides status,
+        DesktopAccent.LocalAccentTones provides tones,
+    ) {
         MaterialTheme(colorScheme = colors, typography = AppTypography, shapes = AppShapes, content = content)
     }
 }

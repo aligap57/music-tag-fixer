@@ -47,8 +47,15 @@ import kotlinx.coroutines.delay
 fun PlayerScreen(model: AppModel) {
     val p = model.player
     if (p.current == null) {
-        EmptyState(S.nothingPlaying, S.nothingPlayingSub) {
-            Button(onClick = { p.toggle() }, enabled = model.songs.isNotEmpty()) { Text(S.playLibrary) }
+        Column(Modifier.fillMaxSize()) {
+            if (model.canGoBack) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BackButton({ model.goBack() })
+                }
+            }
+            EmptyState(S.nothingPlaying, S.nothingPlayingSub) {
+                Button(onClick = { p.toggle() }, enabled = model.songs.isNotEmpty()) { Text(S.playLibrary) }
+            }
         }
         return
     }
@@ -73,7 +80,8 @@ private fun NowPlaying(model: AppModel) {
         Row(Modifier.fillMaxSize().padding(28.dp)) {
             Column(Modifier.width(400.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(S.nowPlaying, color = white.copy(alpha = 0.75f), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                    BackButton({ model.goBack() }, tint = white)
+                    Text(S.nowPlaying, color = white.copy(alpha = 0.75f), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f).padding(start = 4.dp))
                     TextButton(onClick = { model.playerTab = 1 }) { Text(S.queueCount.format(p.queue.size), color = white) }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -109,7 +117,7 @@ private fun NowPlaying(model: AppModel) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SleepButton(model, white, accent)
                     EqButton(model, white, accent)
-                    OutlinedButton(onClick = { model.focused = item; model.detailTab = 2; model.section = Section.LIBRARY }) {
+                    OutlinedButton(onClick = { model.focused = item; model.detailTab = 2; model.navigateTo(Section.LIBRARY) }) {
                         Text(S.editLyrics, color = white)
                     }
                 }
@@ -231,7 +239,7 @@ private fun LyricsPanel(model: AppModel, modifier: Modifier, white: Color, accen
                 !p.lyricsLoaded -> {}
                 p.groups.isEmpty() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(S.noLyricsForSong, color = white.copy(alpha = 0.7f))
-                    TextButton(onClick = { model.focused = item; model.detailTab = 2; model.section = Section.LIBRARY }) { Text(S.findLyrics, color = accent) }
+                    TextButton(onClick = { model.focused = item; model.detailTab = 2; model.navigateTo(Section.LIBRARY) }) { Text(S.findLyrics, color = accent) }
                 }
                 NowPlayingLayout.isUnsynced(p.groups) -> UnsyncedLyrics(model, white)
                 else -> SyncedLyrics(model, white, accent)
@@ -358,7 +366,7 @@ private fun QueueView(model: AppModel) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { model.playerTab = 0 }) { Text("‹ " + S.nowPlaying) }
+            BackButton({ model.goBack() }, label = S.nowPlaying)
             Text(S.queue, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 8.dp))
             OutlinedButton(onClick = { p.stop() }) { Text(S.clearQueue) }
         }

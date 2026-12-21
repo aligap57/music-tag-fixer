@@ -138,7 +138,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Music Tag Fixer"
-            packageVersion = "1.1.0"
+            packageVersion = "1.2.0"
             description = "Identify songs and fix their tags"
             vendor = "aligap57"
             copyright = "© 2026 aligap57"

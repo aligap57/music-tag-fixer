@@ -97,12 +97,54 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
 
     // ---------- appearance ----------
     var theme by mutableStateOf(settings.theme)
+    var accent by mutableStateOf(settings.accent)
     fun updateTheme(v: ThemeMode) { theme = v; settings.theme = v }
+    fun updateAccent(v: String) { val n = DesktopAccent.normalize(v); accent = n; settings.accent = n }
     fun updateLanguage(v: Lang) { I18n.lang = v; settings.language = v }
 
     // ---------- navigation / messages ----------
+    data class NavEntry(val section: Section, val playerTab: Int = 0, val selectedPlaylistPath: String? = null)
     var section by mutableStateOf(Section.LIBRARY)
     var playerTab by mutableIntStateOf(0)
+    /** Kept on AppModel so navigating to Player from a playlist and hitting Back returns to that exact playlist. */
+    var selectedPlaylistPath by mutableStateOf<String?>(null)
+    val navStack = mutableStateListOf<NavEntry>()
+
+    fun navigateTo(target: Section, tab: Int? = null) {
+        val nextTab = tab ?: if (target == Section.PLAYER) playerTab else 0
+        if (target == section && (target != Section.PLAYER || nextTab == playerTab)) return
+        navStack.add(NavEntry(section, playerTab, selectedPlaylistPath))
+        while (navStack.size > 30) navStack.removeAt(0)
+        section = target
+        if (target == Section.PLAYER) playerTab = nextTab
+    }
+
+    val canGoBack: Boolean
+        get() = (section == Section.PLAYER && playerTab == 1) || navStack.isNotEmpty() ||
+            (section == Section.PLAYLISTS && selectedPlaylistPath != null) || section != Section.LIBRARY
+
+    fun goBack(): Boolean {
+        if (section == Section.PLAYER && playerTab == 1) {
+            playerTab = 0
+            return true
+        }
+        if (navStack.isNotEmpty()) {
+            val prev = navStack.removeAt(navStack.lastIndex)
+            section = prev.section
+            playerTab = prev.playerTab
+            if (prev.selectedPlaylistPath != null) selectedPlaylistPath = prev.selectedPlaylistPath
+            return true
+        }
+        if (section == Section.PLAYLISTS && selectedPlaylistPath != null) {
+            selectedPlaylistPath = null
+            return true
+        }
+        if (section != Section.LIBRARY) {
+            section = Section.LIBRARY
+            return true
+        }
+        return false
+    }
     /** Bumped by ⌘F to focus the library search field. */
     var focusSearch by mutableIntStateOf(0)
     /** Library detail tab to open (0 info, 1 tags, 2 lyrics). */
@@ -282,20 +324,32 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
     var keys by mutableStateOf(settings.keys())
 
     fun saveSettings() {
-        settings.writeLyrics = writeLyrics
-        settings.lrcInLyricsField = lrcInField
-        settings.writeSylt = writeSylt
-        settings.autoTranslate = autoTranslate
-        settings.translateLayout = translateLayout
-        settings.stripAds = stripAds
-        settings.adRules = adRules
-        settings.fullScanLong = fullScanLong
         val manual = if (manualEnabled) ShazamRateLimiter.Manual(
             manualBurst, manualWindowSec * 1000L, (manualGapSec * 1000).toLong()
         ).clamped() else null
-        if (manual != null) settings.saveManualValues(manual)
-        settings.shazamManual = manual
-        settings.saveKeys(keys)
+        val k = keys
+        // Write all settings in a single disk flush instead of 12 separate read/write cycles.
+        settings.saveBatch {
+            setProperty("lyrics", writeLyrics.toString())
+            setProperty("lrc_in_field", lrcInField.toString())
+            setProperty("write_sylt", writeSylt.toString())
+            setProperty("auto_translate", autoTranslate.toString())
+            setProperty("translate_layout", translateLayout.pref)
+            setProperty("strip_ads", stripAds.toString())
+            setProperty("ad_rules", adRules.joinToString("\n"))
+            setProperty("full_scan_long", fullScanLong.toString())
+            setProperty("shazam_manual", (manual != null).toString())
+            manual?.clamped()?.let {
+                setProperty("shazam_manual_burst", it.burst.toString())
+                setProperty("shazam_manual_window_ms", it.windowMs.toString())
+                setProperty("shazam_manual_gap_ms", it.minGapMs.toString())
+            }
+            setProperty("acoustid", k.acoustIdKey.trim())
+            setProperty("audd", k.auddToken.trim())
+            setProperty("acr_host", k.acrHost.trim())
+            setProperty("acr_key", k.acrAccessKey.trim())
+            setProperty("acr_secret", k.acrSecret.trim())
+        }
         settings.installRateLimiter()
     }
 
@@ -887,7 +941,7 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
     }
 
     companion object {
-        const val APP_VERSION = "1.1.0"
+        const val APP_VERSION = "1.2.0"
         // Held strongly: java.util.logging keeps loggers weakly, so a level set on a dropped one is lost.
         private val quietTagLogs: java.util.logging.Logger = java.util.logging.Logger.getLogger("org.jaudiotagger")
     }

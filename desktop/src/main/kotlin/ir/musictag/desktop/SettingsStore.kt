@@ -21,6 +21,8 @@ class SettingsStore(val dir: File = defaultDir()) {
         if (file.isFile) file.inputStream().use { load(it) }
     }
 
+    fun saveBatch(edit: Properties.() -> Unit) = save(edit)
+
     private fun save(edit: Properties.() -> Unit) {
         dir.mkdirs()
         val p = props()
@@ -77,6 +79,10 @@ class SettingsStore(val dir: File = defaultDir()) {
     var theme: ThemeMode
         get() = ThemeMode.fromPref(str("theme", ThemeMode.AMOLED.pref))
         set(v) = save { setProperty("theme", v.pref) }
+
+    var accent: String
+        get() = DesktopAccent.normalize(str("accent", DesktopAccent.VIOLET))
+        set(v) = save { setProperty("accent", DesktopAccent.normalize(v)) }
 
     var writeSylt: Boolean
         get() = bool("write_sylt", true)

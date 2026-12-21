@@ -89,11 +89,11 @@ private fun Sidebar(model: AppModel) {
                 Text(S.forMac, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
             }
         }
-        NavItem(Icons.Filled.Home, S.library, model.section == Section.LIBRARY, badge = model.songs.size.takeIf { it > 0 }?.toString()) { model.section = Section.LIBRARY }
-        NavItem(Icons.Filled.PlayArrow, S.player, model.section == Section.PLAYER) { model.section = Section.PLAYER }
+        NavItem(Icons.Filled.Home, S.library, model.section == Section.LIBRARY, badge = model.songs.size.takeIf { it > 0 }?.toString()) { model.navigateTo(Section.LIBRARY) }
+        NavItem(Icons.Filled.PlayArrow, S.player, model.section == Section.PLAYER) { model.navigateTo(Section.PLAYER) }
         NavItem(Icons.AutoMirrored.Filled.List, S.playlists, model.section == Section.PLAYLISTS,
-            badge = model.playlists.lists.size.takeIf { it > 0 }?.toString()) { model.section = Section.PLAYLISTS }
-        NavItem(Icons.Filled.Build, S.tools, model.section == Section.TOOLS) { model.section = Section.TOOLS }
+            badge = model.playlists.lists.size.takeIf { it > 0 }?.toString()) { model.navigateTo(Section.PLAYLISTS) }
+        NavItem(Icons.Filled.Build, S.tools, model.section == Section.TOOLS) { model.navigateTo(Section.TOOLS) }
         Spacer(Modifier.weight(1f))
         if (model.running) {
             Card(colors = CardDefaults.cardColors(containerColor = c.primaryContainer), modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
@@ -108,7 +108,7 @@ private fun Sidebar(model: AppModel) {
                 }
             }
         }
-        NavItem(Icons.Filled.Settings, S.settings, model.section == Section.SETTINGS) { model.section = Section.SETTINGS }
+        NavItem(Icons.Filled.Settings, S.settings, model.section == Section.SETTINGS) { model.navigateTo(Section.SETTINGS) }
     }
 }
 
@@ -185,7 +185,7 @@ fun MiniPlayer(model: AppModel) {
             val frac = if (p.durationMs > 0) (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f
             LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(3.dp), trackColor = c.surfaceContainerHighest)
             Row(
-                Modifier.fillMaxWidth().clickable { model.section = Section.PLAYER; model.playerTab = 0 }.padding(horizontal = 14.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().clickable { model.navigateTo(Section.PLAYER, tab = 0) }.padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SongCover(item, 46.dp, RoundedCornerShape(10.dp))

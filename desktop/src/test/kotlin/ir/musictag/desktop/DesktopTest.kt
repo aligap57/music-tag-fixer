@@ -181,7 +181,7 @@ class ModelTest {
         try {
             CrashLog.write(IllegalStateException("boom"))
             val text = CrashLog.lastCrash().orEmpty()
-            assertTrue(text.contains("boom")); assertTrue(text.contains("1.1.0"))
+            assertTrue(text.contains("boom")); assertTrue(text.contains("1.2.0"))
         } finally { System.clearProperty("mtf.log.dir") }
     }
 }
@@ -216,5 +216,92 @@ class EqualizerBassTest {
         var peak = 0
         for (i in 0 until buf.size step 2) peak = maxOf(peak, abs(((buf[i].toInt() and 0xFF) or (buf[i + 1].toInt() shl 8)).toShort().toInt()))
         assertTrue("peak $peak", peak < 32767)
+    }
+}
+
+class DesktopV120Test {
+    @Test fun desktopAccentPresetsAndDeepTones() {
+        assertEquals(12, DesktopAccent.PRESETS.size)
+        assertEquals(DesktopAccent.VIOLET, DesktopAccent.normalize(""))
+        assertEquals(DesktopAccent.VIOLET, DesktopAccent.normalize("unknown"))
+        assertEquals("blue", DesktopAccent.normalize("blue"))
+        assertEquals("custom:#2196F3", DesktopAccent.normalize("custom:#2196F3"))
+        assertEquals(0xFF2196F3.toInt(), DesktopAccent.parseHex("#2196F3"))
+        assertEquals(0xFF2196F3.toInt(), DesktopAccent.parseHex("2196f3"))
+        assertEquals(null, DesktopAccent.parseHex("#12345"))
+        assertEquals(null, DesktopAccent.parseHex("zzzzzz"))
+
+        val tones = DesktopAccent.tonesFor(dark = true, saved = "blue")
+        assertTrue(tones.deep)
+        val baseDark = schemeFor(ThemeMode.AMOLED, systemDark = true)
+        val scheme = DesktopAccent.apply(baseDark, dark = true, saved = "teal")
+        assertTrue(scheme.primary != baseDark.primary)
+        val baseLight = schemeFor(ThemeMode.LIGHT, systemDark = false)
+        val lightScheme = DesktopAccent.apply(baseLight, dark = false, saved = DesktopAccent.customValue(0xFFE53935.toInt()))
+        assertTrue(lightScheme.primary != baseLight.primary)
+    }
+
+    @Test fun navigationBackStackRestoresPreviousScreenAndPlaylist() {
+        val dir = Files.createTempDirectory("mtf-nav-test").toFile()
+        try {
+            val model = AppModel(SettingsStore(File(dir, "s.properties")))
+            assertEquals(Section.LIBRARY, model.section)
+            assertFalse(model.canGoBack)
+
+            // Library -> Playlists -> select playlist -> Player -> Queue
+            model.navigateTo(Section.PLAYLISTS)
+            model.selectedPlaylistPath = "/tmp/rock.m3u"
+            model.navigateTo(Section.PLAYER, tab = 0)
+            assertEquals(Section.PLAYER, model.section)
+            assertEquals(0, model.playerTab)
+            assertTrue(model.canGoBack)
+
+            // Switch to Queue tab: Back returns to Now Playing first
+            model.playerTab = 1
+            assertTrue(model.goBack())
+            assertEquals(Section.PLAYER, model.section)
+            assertEquals(0, model.playerTab)
+
+            // Back from Player returns to Playlists with exact playlist selection preserved
+            assertTrue(model.goBack())
+            assertEquals(Section.PLAYLISTS, model.section)
+            assertEquals("/tmp/rock.m3u", model.selectedPlaylistPath)
+
+            // Back again returns to Library
+            assertTrue(model.goBack())
+            assertEquals(Section.LIBRARY, model.section)
+            assertFalse(model.canGoBack)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun settingsStorePersistsAccentAndBatchSave() {
+        val dir = Files.createTempDirectory("mtf-accent-test").toFile()
+        try {
+            val file = File(dir, "settings.properties")
+            val s1 = SettingsStore(file)
+            assertEquals(DesktopAccent.VIOLET, s1.accent)
+            s1.accent = DesktopAccent.customValue(0xFFFF5722.toInt())
+            s1.saveBatch { setProperty("lyrics", "false"); setProperty("strip_ads", "true") }
+            val s2 = SettingsStore(file)
+            assertEquals("custom:#FF5722", s2.accent)
+            assertFalse(s2.writeLyrics)
+            assertTrue(s2.stripAds)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun ffmpegDurationSecReadsHeaderWithoutFullDecode() {
+        val bin = Ffmpeg.path() ?: return
+        val dir = Files.createTempDirectory("mtf-ff-test").toFile()
+        try {
+            val wav = File(dir, "tone.wav")
+            val p = ProcessBuilder(bin, "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", wav.absolutePath)
+                .redirectErrorStream(true).start()
+            p.inputStream.readBytes()
+            if (p.waitFor() == 0 && wav.exists()) {
+                val dur = Ffmpeg.durationSec(wav)
+                assertNotNull("Ffmpeg.durationSec returned null", dur)
+                assertTrue("Expected ~2.0s, got $dur", dur!! in 1.5..2.5)
+            }
+        } finally { dir.deleteRecursively() }
     }
 }

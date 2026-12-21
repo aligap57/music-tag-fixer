@@ -24,7 +24,10 @@ fun SettingsScreen(model: AppModel) {
     // Persist on every change (no separate Apply step).
     fun saved(block: () -> Unit) { block(); model.saveSettings() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 20.dp).widthIn(max = 860.dp)) {
-        Text(S.settings, style = MaterialTheme.typography.headlineSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (model.canGoBack) BackButton({ model.goBack() }, label = null)
+            Text(S.settings, style = MaterialTheme.typography.headlineSmall)
+        }
         Spacer(Modifier.height(8.dp))
 
         SettingsCard(S.appearance) {
@@ -38,6 +41,7 @@ fun SettingsScreen(model: AppModel) {
                 listOf(ThemeMode.AMOLED to S.themeAmoled, ThemeMode.DARK to S.themeDark, ThemeMode.LIGHT to S.themeLight, ThemeMode.SYSTEM to S.themeSystem)
                     .forEach { (m, label) -> FilterChip(model.theme == m, { model.updateTheme(m) }, label = { Text(label) }) }
             }
+            AccentColorSection(model)
         }
 
         SettingsCard(S.musicFolders) {

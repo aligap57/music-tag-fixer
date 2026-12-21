@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -98,11 +99,25 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun BackButton(onClick: () -> Unit, tint: Color = MaterialTheme.colorScheme.onSurface, label: String? = S.back) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, S.back, tint = tint, modifier = Modifier.size(18.dp))
+        if (label != null) {
+            Spacer(Modifier.width(4.dp))
+            Text(label, color = tint, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
 fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).darkMetallicBorder(MaterialTheme.shapes.large),
     ) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -240,7 +255,9 @@ fun handleKey(model: AppModel, e: KeyEvent): Boolean {
         e.key == Key.F8 -> { p.toggle(); true }
         e.key == Key.F9 -> { p.next(); true }
         e.key == Key.F7 -> { p.previous(); true }
-        mod && e.key == Key.F -> { model.section = Section.LIBRARY; model.focusSearch++; true }
+        mod && e.key == Key.F -> { model.navigateTo(Section.LIBRARY); model.focusSearch++; true }
+        (e.key == Key.Escape && !FocusState.inText && model.canGoBack) -> { model.goBack() }
+        (mod && e.key == Key.LeftBracket && model.canGoBack) -> { model.goBack() }
         else -> false
     }
 }

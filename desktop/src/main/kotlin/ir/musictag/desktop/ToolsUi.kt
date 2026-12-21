@@ -17,7 +17,10 @@ fun ToolsScreen(model: AppModel) {
     var exact by remember { mutableStateOf(false) }
     var trash by remember { mutableStateOf<SongItem?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 20.dp)) {
-        Text(S.tools, style = MaterialTheme.typography.headlineSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (model.canGoBack) BackButton({ model.goBack() }, label = null)
+            Text(S.tools, style = MaterialTheme.typography.headlineSmall)
+        }
         Text(S.toolsSub, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         if (model.toolsBusy) {
             Spacer(Modifier.height(10.dp))
@@ -53,14 +56,14 @@ fun ToolsScreen(model: AppModel) {
                 SectionTitle(S.noCoverCount.format(list.size))
                 if (list.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !model.running, onClick = { model.fix(list) }) { Text(S.fixThese) }
-                    OutlinedButton(onClick = { model.clearSelection(); model.selectAll(list); model.section = Section.LIBRARY }) { Text(S.selectInLibrary) }
+                    OutlinedButton(onClick = { model.clearSelection(); model.selectAll(list); model.navigateTo(Section.LIBRARY) }) { Text(S.selectInLibrary) }
                 }
                 list.take(200).forEach { ToolRow(model, it) }
             }
             model.noLyrics?.let { list ->
                 SectionTitle(S.noLyricsCount.format(list.size))
                 if (list.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { model.clearSelection(); model.selectAll(list); model.section = Section.LIBRARY }) { Text(S.selectInLibrary) }
+                    OutlinedButton(onClick = { model.clearSelection(); model.selectAll(list); model.navigateTo(Section.LIBRARY) }) { Text(S.selectInLibrary) }
                 }
                 list.take(200).forEach { ToolRow(model, it) }
             }
@@ -83,7 +86,7 @@ private fun ToolRow(model: AppModel, s: SongItem, extra: String? = null, onTrash
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         TextButton(onClick = { model.player.playSongs(listOf(s)) }) { Text(S.play) }
-        TextButton(onClick = { model.focused = s; model.detailTab = 0; model.section = Section.LIBRARY }) { Text(S.open) }
+        TextButton(onClick = { model.focused = s; model.detailTab = 0; model.navigateTo(Section.LIBRARY) }) { Text(S.open) }
         if (onTrash != null) TextButton(onClick = onTrash) { Text(S.moveToTrash, color = LocalStatusColors.current.danger) }
     }
 }

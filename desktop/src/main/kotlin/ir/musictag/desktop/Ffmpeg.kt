@@ -95,14 +95,13 @@ object Ffmpeg {
     }
 
     fun durationSec(file: File): Double? = try {
+        // Header-only probe: exits immediately after printing "Duration: HH:MM:SS.xx" to stderr without decoding audio.
         val pb = ProcessBuilder(
-            requirePath(), "-v", "error", "-i", file.absolutePath,
-            "-f", "null", "-",
+            requirePath(), "-nostdin", "-hide_banner", "-i", file.absolutePath,
         ).redirectOutput(ProcessBuilder.Redirect.PIPE).redirectError(ProcessBuilder.Redirect.PIPE)
         val p = pb.start()
         val err = p.errorStream.bufferedReader().readText()
-        p.waitFor(30, TimeUnit.SECONDS)
-        // Fallback: ffprobe-less parse of "Duration: HH:MM:SS.xx"
+        p.waitFor(10, TimeUnit.SECONDS)
         val m = Regex("""Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)""").find(err)
         if (m != null) {
             m.groupValues[1].toInt() * 3600 + m.groupValues[2].toInt() * 60 + m.groupValues[3].toDouble()
@@ -128,10 +127,11 @@ class FfmpegAudioSource(private val file: File, private val ffmpeg: String, dura
         if (seconds <= 0) return null
         ir.musictag.core.CancelToken.checkCurrent()
         val pb = ProcessBuilder(
-            ffmpeg, "-v", "error",
+            ffmpeg, "-nostdin", "-v", "error",
             "-ss", startSec.toString(),
             "-t", seconds.toString(),
             "-i", file.absolutePath,
+            "-vn", "-sn", "-dn",
             "-ac", "1", "-ar", rate.toString(),
             "-f", "s16le", "-acodec", "pcm_s16le",
             "-",
