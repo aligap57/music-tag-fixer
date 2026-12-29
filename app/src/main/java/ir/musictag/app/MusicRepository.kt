@@ -106,7 +106,8 @@ object MusicRepository {
     private val nonce = java.util.concurrent.atomic.AtomicLong()
 
     /** Copies the song into a private working file with a name nobody else uses (song id + counter). */
-    fun copyToCache(context: Context, song: Song, name: String): File {
+    fun copyToCache(context: Context, requested: Song, name: String): File {
+        val song = FixRename.latest(requested)
         val dir = File(context.cacheDir, "work").apply { mkdirs() }
         val f = File(dir, "$name-${song.id}-${nonce.incrementAndGet()}.${song.extension}")
         context.contentResolver.openInputStream(song.uri)!!.use { input -> f.outputStream().use { input.copyTo(it) } }
@@ -181,8 +182,9 @@ object MusicRepository {
      * that fails the backup is kept in private storage and a record remains so the next start can finish the job.
      * [allowFormatChange]: repair of a damaged file, which keeps its format but may not match its extension.
      */
-    fun writeBack(context: Context, song: Song, tagged: File, backup: File, allowFormatChange: Boolean = false) {
+    fun writeBack(context: Context, requested: Song, tagged: File, backup: File, allowFormatChange: Boolean = false) {
         WriteLock.hold {
+            val song = FixRename.latest(requested)
             if (allowFormatChange) {
                 val a = ir.musictag.core.AudioFormat.detect(backup)
                 val b = ir.musictag.core.AudioFormat.detect(tagged)

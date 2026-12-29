@@ -33,6 +33,31 @@ object QueueSwap {
         return idx
     }
 
+    /**
+     * 1.55: a queued song was renamed. Other entries get the new item. The current entry is replaced only when its
+     * URI changed, so a MediaStore rename (which keeps the content URI) does not interrupt playback.
+     */
+    fun renamed(player: Player, id: Long, updated: MediaItem, keepCurrentSnapshot: Boolean = false) {
+        val shuffle = player.shuffleModeEnabled
+        val repeat = player.repeatMode
+        val current = player.currentMediaItemIndex
+        for (i in 0 until player.mediaItemCount) {
+            val old = player.getMediaItemAt(i)
+            if (old.mediaId != id.toString()) continue
+            if (i == current) {
+                if (keepCurrentSnapshot) continue
+                if (old.localConfiguration?.uri == updated.localConfiguration?.uri) continue
+                val pos = player.currentPosition
+                player.replaceMediaItem(i, updated)
+                player.seekTo(i, pos.coerceAtLeast(0L))
+            } else {
+                player.replaceMediaItem(i, updated)
+            }
+        }
+        if (player.shuffleModeEnabled != shuffle) player.shuffleModeEnabled = shuffle
+        if (player.repeatMode != repeat) player.repeatMode = repeat
+    }
+
     /** Puts [item] back at [index] if that index still holds the same media id (not the current item). */
     fun restoreAt(player: Player, index: Int, item: MediaItem) {
         val shuffle = player.shuffleModeEnabled

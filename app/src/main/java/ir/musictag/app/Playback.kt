@@ -163,8 +163,9 @@ object Playback {
         ticker = null
     }
 
-    fun play(context: Context, songs: List<Song>, index: Int) {
-        if (songs.isEmpty()) return
+    fun play(context: Context, requested: List<Song>, index: Int) {
+        if (requested.isEmpty()) return
+        val songs = requested.map { FixRename.latest(it) }
         val i = index.coerceIn(0, songs.lastIndex)
         queue.value = songs
         usingSnapshot = false
@@ -299,6 +300,24 @@ object Playback {
         snapshotFile = null
     }
 
+    /** 1.55: update the library data and media items of a song renamed by Fix, keeping playback state. */
+    fun onRenamed(old: Song, updated: Song) {
+        runOnMainBlocking {
+            queue.value = queue.value.map { if (it.id == old.id) updated else it }
+            if (current.value?.id == old.id) {
+                current.value = updated
+                title.value = updated.title ?: updated.displayName
+                artist.value = updated.artist?.takeIf { it != "<unknown>" }.orEmpty()
+                album.value = updated.album.orEmpty()
+            }
+            val c = controller
+            if (c != null && c.isConnected) {
+                val isCurrent = c.currentMediaItem?.mediaId == old.id.toString()
+                QueueSwap.renamed(c, old.id, updated.toMediaItem(), keepCurrentSnapshot = isCurrent && usingSnapshot)
+            }
+        }
+    }
+
     fun openNowPlaying() { nowPlayingOpen.value = true }
     fun closeNowPlaying() { nowPlayingOpen.value = false }
 
@@ -346,7 +365,8 @@ object Playback {
     }
 
     /** After tags are written back, refresh title/artist/cover/lyrics without restarting the track. */
-    fun afterWrite(context: Context, song: Song) {
+    fun afterWrite(context: Context, requested: Song) {
+        val song = FixRename.latest(requested)
         if (current.value?.id != song.id) return
         val app = context.applicationContext
         scope.launch(Dispatchers.IO) {

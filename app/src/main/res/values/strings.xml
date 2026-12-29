@@ -579,4 +579,13 @@
     <string name="accent_apply">Apply</string>
     <string name="accent_preview_button">Button</string>
     <string name="accent_preview_chip">Selected</string>
+    <string name="rename_on_fix">Rename file on Fix</string>
+    <string name="rename_on_fix_desc">Rename to Artist - Title and update playlists and the playback queue</string>
+    <string name="rename_on_fix_failed">Tags were fixed, but %1$s could not be renamed</string>
+    <string name="rename_playlists_title">Update playlists</string>
+    <string name="rename_playlists_text">Renamed songs are in %1$d playlists that need your permission to update.</string>
+    <string name="rename_playlists_folder">Allow access to the folder containing these playlists (%1$d) to update them.</string>
+    <string name="rename_playlists_update">Update</string>
+    <string name="rename_playlists_choose">Choose folder</string>
+    <string name="rename_playlists_later">Later</string>
 </resources>

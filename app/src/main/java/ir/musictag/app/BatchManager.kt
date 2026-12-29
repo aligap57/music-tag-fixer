@@ -185,6 +185,7 @@ object BatchManager {
     fun stop() { clearQueue(); job?.cancel(); if (job == null && running.value) paused.value = false }
 
     private suspend fun runBatch(ctx: Context, targets: List<Song>, scanIds: Set<Long>) {
+        FixRename.resetDiscovery()
         RateLimitStore.install(ctx)
         val settings = Settings(ctx)
         ir.musictag.core.ShazamSampler.maxSamplesPerSong = settings.shazamMaxSamples
@@ -298,15 +299,21 @@ object BatchManager {
             if (prepared is Prepared.Review) return SongStatus.NeedsReview(prepared.reason)
             val (info, work, backup) = prepared as Prepared.Write
             // Writing back to the original: never interrupted, so a file is never left half-written.
+            var resultSong = song
             try {
                 beginWrite(coroutineContext)
                 status[song.id] = SongStatus.Working(R.string.step_writing)
-                try { withContext(NonCancellable + Dispatchers.IO) { writeBack(ctx, song, work, backup) } } finally { writing = false }
+                try {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        writeBack(ctx, song, work, backup)
+                        resultSong = FixRename.afterFix(ctx, song, work, info)
+                    }
+                } finally { writing = false }
             } finally {
                 work.delete(); backup.delete()
             }
             val thumb = info.coverData?.let { AndroidCoverNormalizer.thumbnail(it) }
-            if (thumb != null) CoverThumbs.putImage(song, thumb)
+            if (thumb != null) CoverThumbs.putImage(resultSong, thumb)
             info.coverData = null // keep memory low on big batches
             FixedMarks.markWritten(ctx, song.id, ir.musictag.core.FixMarker.now(version, ir.musictag.core.FixMarker.TYPE_TAG, info.source))
             ReviewStore.remove(ctx, song.id) // re-fixed and fitting now: an older proposal is obsolete
@@ -378,7 +385,12 @@ object BatchManager {
             val (result, work, backup) = prepared
             try {
                 beginWrite(coroutineContext)
-                try { withContext(NonCancellable + Dispatchers.IO) { writeBack(ctx, song, work, backup) } } finally { writing = false }
+                try {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        writeBack(ctx, song, work, backup)
+                        FixRename.afterFix(ctx, song, work, ir.musictag.core.TrackInfo(title = song.title, artist = song.artist))
+                    }
+                } finally { writing = false }
             } finally { work.delete(); backup.delete() }
             val info = ir.musictag.core.TrackInfo(title = song.title, artist = song.artist, album = song.album, source = "fullscan")
             MixMarks.clear(ctx, song.id)

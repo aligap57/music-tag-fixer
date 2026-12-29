@@ -38,6 +38,10 @@ class SettingsStore(val dir: File = defaultDir()) {
         get() = props().getProperty("lrc_in_field", "false").toBoolean()
         set(v) = save { setProperty("lrc_in_field", v.toString()) }
 
+    var renameOnFix: Boolean
+        get() = props().getProperty("rename_on_fix", "true").toBoolean()
+        set(v) = save { setProperty("rename_on_fix", v.toString()) }
+
     var fullScanLong: Boolean
         get() = props().getProperty("full_scan_long", "false").toBoolean()
         set(v) = save { setProperty("full_scan_long", v.toString()) }

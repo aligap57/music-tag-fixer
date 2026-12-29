@@ -62,6 +62,13 @@ class AudioPlayer(private val ffmpegPath: () -> String?) {
         if (play) startAt(startMs) else playing = false
     }
 
+    fun onRenamed(old: File, renamed: File, current: Boolean) {
+        synchronized(lock) {
+            val f = file ?: return
+            if (f.absolutePath == old.absolutePath || (current && f.name == old.name)) file = renamed
+        }
+    }
+
     fun play() {
         if (playing || file == null) return
         if (ended) { pausedPosMs = 0; ended = false }

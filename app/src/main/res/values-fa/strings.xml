@@ -578,4 +578,13 @@
     <string name="accent_apply">اعمال</string>
     <string name="accent_preview_button">دکمه</string>
     <string name="accent_preview_chip">انتخاب‌شده</string>
+    <string name="rename_on_fix">تغییر نام فایل هنگام اصلاح</string>
+    <string name="rename_on_fix_desc">تغییر نام به خواننده - عنوان و به‌روزرسانی پلی‌لیست‌ها و صف پخش</string>
+    <string name="rename_on_fix_failed">اطلاعات اصلاح شد، اما نام %1$s تغییر نکرد</string>
+    <string name="rename_playlists_title">به‌روزرسانی پلی‌لیست‌ها</string>
+    <string name="rename_playlists_text">آهنگ‌های تغییرنام‌یافته در %1$d پلی‌لیست هستند که برای به‌روزرسانی به اجازه شما نیاز دارند.</string>
+    <string name="rename_playlists_folder">برای به‌روزرسانی این پلی‌لیست‌ها (%1$d)، دسترسی به پوشه آن‌ها را بدهید.</string>
+    <string name="rename_playlists_update">به‌روزرسانی</string>
+    <string name="rename_playlists_choose">انتخاب پوشه</string>
+    <string name="rename_playlists_later">بعداً</string>
 </resources>

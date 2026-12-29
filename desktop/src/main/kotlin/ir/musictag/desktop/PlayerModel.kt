@@ -247,6 +247,15 @@ class PlayerModel(private val app: AppModel) {
     }
 
     // ---------- lyrics / cover of the current song ----------
+    /** Update paths without reloading audio, so playback position, order, shuffle and repeat stay as they are. */
+    fun onSongRenamed(old: java.io.File, item: SongItem) {
+        val renamed = item.file
+        fun same(s: SongItem) = s.id == item.id || s.file.absolutePath == old.absolutePath
+        for (i in queue.indices) if (same(queue[i])) { queue[i].file = renamed; queue[i] = queue[i] }
+        unshuffled = unshuffled.map { if (same(it)) { it.file = renamed }; it }
+        audio.onRenamed(old, renamed, item.file == current?.file)
+    }
+
     fun onSongChanged(item: SongItem) {
         if (current?.id == item.id) loadExtras(item)
     }

@@ -71,6 +71,7 @@ fun SettingsScreen(model: AppModel) {
                 listOf(TranslationLayout.CONTINUATION to S.layoutContinuation, TranslationLayout.INLINE to S.layoutInline, TranslationLayout.DUPLICATE_STAMP to S.layoutDuplicate)
                     .forEach { (l, label) -> FilterChip(model.translateLayout == l, { saved { model.translateLayout = l } }, label = { Text(label) }) }
             }
+            SwitchRow(S.renameOnFix, model.renameOnFix, S.renameOnFixSub) { saved { model.renameOnFix = it } }
             SwitchRow(S.fullScanLong, model.fullScanLong, S.fullScanLongSub) { saved { model.fullScanLong = it } }
         }
 

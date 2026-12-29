@@ -98,6 +98,9 @@ class Settings(context: Context) {
             .putString("acr_host", k.acrHost.trim()).putString("acr_key", k.acrAccessKey.trim())
             .putString("acr_secret", k.acrSecret.trim()).commit()
     }
+    var renameOnFix: Boolean
+        get() = prefs.getBoolean("rename_on_fix", true)
+        set(v) { prefs.edit().putBoolean("rename_on_fix", v).apply() }
     var fullScanLong: Boolean
         get() = prefs.getBoolean("full_scan_long", false)
         set(v) { prefs.edit().putBoolean("full_scan_long", v).apply() }
@@ -170,7 +173,50 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     /** Search, filter, selection, scroll and open dialogs: survive rotation and process death. */
     val browse = BrowseState(savedState)
     val player = TracklistPlayer()
-    override fun onCleared() { player.release() }
+    private val renameListener: (FixRename.Change) -> Unit = { c ->
+        fun map(s: Song) = if (s.id == c.updated.id) c.updated else s
+        val oldList = songs.value
+        songs.value = oldList.map(::map)
+        toolsDupes.value = toolsDupes.value?.map { group -> group.map(::map) }
+        toolsNoCover.value = toolsNoCover.value?.map(::map)
+        toolsNoLyrics.value = toolsNoLyrics.value?.map(::map)
+        playlists.value = remapPlaylists(playlists.value, c)
+        playerLists.value = remapPlaylists(playerLists.value, c)
+    }
+
+    private fun remapPlaylists(lists: List<PlaylistView>, c: FixRename.Change): List<PlaylistView> {
+        val old = c.old.path ?: return lists
+        val new = c.updated.path ?: return lists
+        return lists.map { v ->
+            if (v.matches.none { it.songId == c.old.id }) v
+            else {
+                val base = v.path?.substringBeforeLast('/', "")?.ifEmpty { "/" }
+                v.copy(matches = v.matches.map { m ->
+                    if (m.songId != c.old.id) m else {
+                        // Keep the stored path style; use the same rewriting as for the file on disk.
+                        val name = v.fileName ?: "playlist.m3u8"
+                        val e = m.entry
+                        val ext = name.substringAfterLast('.', "").lowercase()
+                        if (ext !in ir.musictag.core.Playlists.m3uExtensions) {
+                            val newCandidates = e.candidates.map { it.substringBeforeLast('/', "") + "/" + c.updated.displayName }
+                            m.copy(entry = e.copy(raw = new, candidates = newCandidates, fileName = c.updated.displayName))
+                        } else {
+                            val data = e.raw.toByteArray(Charsets.UTF_8)
+                            val changed = ir.musictag.core.FileRename.updatePlaylist(data, name, base, old, new)
+                            val raw = if (changed.contentEquals(data)) new else String(changed, Charsets.UTF_8)
+                            val parsed = ir.musictag.core.Playlists.parseM3u(raw, base).firstOrNull()
+                            if (parsed == null) m else m.copy(entry = parsed.copy(title = e.title, durationSec = e.durationSec))
+                        }
+                    }
+                })
+            }
+        }
+    }
+
+    override fun onCleared() {
+        FixRename.listeners.remove(renameListener)
+        player.release()
+    }
     val settings = Settings(app)
     init { if (!browse.playerModeSaved) browse.setPlayerMode(settings.startInPlayer) }
     val startInPlayer = mutableStateOf(settings.startInPlayer)
@@ -186,6 +232,8 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     /** Playback-only lyrics nudge. Not saved: a new song starts at zero. */
     val lyricsOffsetMs = mutableStateOf(0)
     val showSounds = mutableStateOf(settings.showSounds)
+    val renameOnFix = mutableStateOf(settings.renameOnFix)
+    fun setRenameOnFix(v: Boolean) { renameOnFix.value = v; settings.renameOnFix = v }
     val fullScanLong = mutableStateOf(settings.fullScanLong)
     fun setFullScanLong(v: Boolean) { fullScanLong.value = v; settings.fullScanLong = v }
     /** Full scan (tracklist) of one long file: mixes, podcasts, radio shows. */
@@ -281,6 +329,8 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     private var preparing = false
 
     init {
+        FixRename.listeners.add(renameListener)
+        FixRename.refreshPending(app)
         // Recover and measure storage off the main thread, then publish on the main thread.
         // Writing Compose state from this job before the main snapshot is ready closed the app on first launch.
         viewModelScope.launch(Dispatchers.IO) {
@@ -315,6 +365,8 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                 if (wasRunning && !r) {
                     maybeAutoTranslate()
                     reload()
+                    loadPlayerLists(force = true)
+                    loadPlaylists(force = true)
                 }
                 wasRunning = r
             }
@@ -380,6 +432,17 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
         permissionRequest.value = null
         permissionLaunched = false
         permissionResult?.complete(granted)
+    }
+
+    suspend fun requestPlaylistWriteConsent(): Boolean {
+        if (Build.VERSION.SDK_INT < 30 || permissionRequest.value != null) return false
+        val ctx = getApplication<Application>()
+        val uris = withContext(Dispatchers.IO) { FixRename.pendingMediaUris(ctx) }
+        if (uris.isEmpty()) return false
+        // Include audio and generic file URIs in separate requests if the combined request is rejected.
+        val pi = runCatching { MediaStore.createWriteRequest(ctx.contentResolver, uris) }.getOrNull()
+        if (pi != null) return askPermission(pi.intentSender)
+        return false
     }
 
     private suspend fun askPermission(sender: IntentSender): Boolean {
@@ -675,6 +738,16 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
         }.onFailure { runCatching { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
         playlistFolder.value = uri?.toString(); settings.playlistFolder = uri?.toString()
         loadPlayerLists(force = true)
+        if (uri != null) {
+            val ctx = getApplication<Application>()
+            viewModelScope.launch {
+                val changed = withContext(Dispatchers.IO) {
+                    FixRename.resetDiscovery()
+                    if (FixRename.hasPending(ctx)) { FixRename.retryPending(ctx); true } else false
+                }
+                if (changed) { loadPlayerLists(force = true); loadPlaylists(force = true) }
+            }
+        }
     }
 
     /**
@@ -1169,6 +1242,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                     val info = e.candidates.getOrNull(idx)?.copy() ?: continue
                     if (!titleOverride.isNullOrBlank()) info.title = titleOverride
                     try {
+                        var renamedSong = song
                         withContext(Dispatchers.IO) {
                             ReviewStore.cover(ctx, song.id, idx)?.let { bytes ->
                                 AndroidCoverNormalizer.normalize(bytes)?.let { info.coverData = it.first; info.coverMime = it.second }
@@ -1179,11 +1253,14 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                                 backup.copyTo(work, overwrite = true)
                                 ir.musictag.core.Tagger.write(work, info, options.copy(
                                     marker = ir.musictag.core.FixMarker.now(version, ir.musictag.core.FixMarker.TYPE_TAG, info.source)))
-                                withContext(kotlinx.coroutines.NonCancellable) { MusicRepository.writeBack(ctx, song, work, backup) }
+                                withContext(kotlinx.coroutines.NonCancellable) {
+                                    MusicRepository.writeBack(ctx, song, work, backup)
+                                    renamedSong = FixRename.afterFix(ctx, song, work, info)
+                                }
                             } finally { work.delete(); backup.delete() }
                         }
                         val thumb = info.coverData?.let { AndroidCoverNormalizer.thumbnail(it) }
-                        if (thumb != null) CoverThumbs.putImage(song, thumb)
+                        if (thumb != null) CoverThumbs.putImage(renamedSong, thumb)
                         info.coverData = null
                         FixedMarks.markWritten(ctx, song.id, ir.musictag.core.FixMarker.now(version, ir.musictag.core.FixMarker.TYPE_TAG, info.source))
                         ReviewStore.remove(ctx, song.id)

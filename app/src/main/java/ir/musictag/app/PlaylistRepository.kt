@@ -55,6 +55,45 @@ object PlaylistRepository {
         return found.values.map { src -> read(ctx, src, refs) }.sortedBy { it.name.lowercase() }
     }
 
+    /** A playlist file that a rename may need to rewrite. Writable SAF locations are tried before MediaStore / direct files. */
+    data class Editable(val key: String, val name: String, val path: String?, val uri: Uri?, val documents: List<Uri>)
+
+    /** Every playlist the app knows: app-created, picked folder, MediaStore, and files beside the renamed song. */
+    fun forRenaming(ctx: Context, dirs: Collection<String>): List<Editable> {
+        val settings = Settings(ctx)
+        val found = LinkedHashMap<String, Editable>()
+        fun add(s: Source, document: Uri? = null) {
+            val prev = found[s.key]
+            if (prev == null) {
+                found[s.key] = Editable(s.key, s.name, s.path, s.uri.takeIf { s.playlistId == null }, listOfNotNull(document))
+            } else {
+                found[s.key] = prev.copy(
+                    uri = prev.uri ?: s.uri.takeIf { s.playlistId == null },
+                    documents = (prev.documents + listOfNotNull(document)).distinct(),
+                )
+            }
+        }
+        for (u in settings.ownPlaylistDocs) runCatching { val uri = Uri.parse(u); ownDoc(ctx, uri)?.let { add(it, uri) } }
+        settings.playlistFolder?.let { f ->
+            runCatching {
+                val tree = Uri.parse(f)
+                treeM3u(ctx, tree).forEach { s -> add(s, s.uri.takeIf { PlaylistWriter.canWriteTree(ctx, tree) }) }
+            }
+        }
+        discover(ctx).forEach { add(it, PlaylistWriter.treeDocFor(ctx, settings.playlistFolder, it.path)) }
+        for (d in dirs) {
+            runCatching {
+                File(d).listFiles()?.filter { it.isFile && it.extension.lowercase() in Playlists.extensions }?.forEach { f ->
+                    add(Source(f.path, f.name, f.path, null, null), PlaylistWriter.treeDocFor(ctx, settings.playlistFolder, f.path))
+                }
+            }
+        }
+        return found.values.toList()
+    }
+
+    fun readForRenaming(ctx: Context, p: Editable): ByteArray? =
+        bytes(ctx, Source(p.key, p.name, p.path, p.documents.firstOrNull() ?: p.uri, null))
+
     private fun ownDoc(ctx: Context, uri: Uri): Source? {
         val name = ctx.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null

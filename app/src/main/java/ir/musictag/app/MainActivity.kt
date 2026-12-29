@@ -92,7 +92,10 @@ class MainActivity : AppCompatActivity() {
             }
             AppTheme(vm.theme.value, vm.accent.value) {
                 if (!hasPermission) PermissionScreen { requestPermissions() }
-                else AppShell(vm)
+                else {
+                    AppShell(vm)
+                    PendingPlaylistDialog(vm)
+                }
             }
         }
     }

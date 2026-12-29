@@ -1171,6 +1171,15 @@ internal fun SettingsContent(vm: MainViewModel, onDismiss: () -> Unit) {
                 SettingsCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.rename_on_fix))
+                        Text(stringResource(R.string.rename_on_fix_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
+                    }
+                    Switch(checked = vm.renameOnFix.value, onCheckedChange = { vm.setRenameOnFix(it) })
+                }
+                }
+                SettingsCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.setting_strip_ads))
                         Text(stringResource(R.string.setting_strip_ads_desc), style = MaterialTheme.typography.bodySmall, color = mutedColor)
                     }

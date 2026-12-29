@@ -52,12 +52,14 @@ enum class LibraryFilter { ALL, MISSING, FIXED, PLAYLISTS, REVIEW }
 
 class SongItem(
     val id: Long,
-    val file: File,
+    file: File,
     current: TrackInfo,
     val durationSec: Double?,
     marker: FixMarker?,
     hasCover: Boolean,
 ) {
+    var file by mutableStateOf(file)
+        internal set
     var current by mutableStateOf(current)
     var marker by mutableStateOf(marker)
     var hasCover by mutableStateOf(hasCover)
@@ -317,6 +319,7 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
     var stripAds by mutableStateOf(settings.stripAds)
     var adRules by mutableStateOf(settings.adRules)
     var fullScanLong by mutableStateOf(settings.fullScanLong)
+    var renameOnFix by mutableStateOf(settings.renameOnFix)
     var manualEnabled by mutableStateOf(settings.shazamManual != null)
     var manualBurst by mutableStateOf(settings.manualValues().burst)
     var manualWindowSec by mutableStateOf((settings.manualValues().windowMs / 1000).toInt())
@@ -338,6 +341,7 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
             setProperty("strip_ads", stripAds.toString())
             setProperty("ad_rules", adRules.joinToString("\n"))
             setProperty("full_scan_long", fullScanLong.toString())
+            setProperty("rename_on_fix", renameOnFix.toString())
             setProperty("shazam_manual", (manual != null).toString())
             manual?.clamped()?.let {
                 setProperty("shazam_manual_burst", it.burst.toString())
@@ -370,6 +374,7 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
             return
         }
         saveSettings()
+        renamePlaylistCacheTime = 0L
         val t = CancelToken()
         token.set(t)
         running = true
@@ -555,6 +560,7 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
             writeSafely(item) { work ->
                 Tagger.writeTracklist(work, result, marker = FixMarker.now(APP_VERSION, FixMarker.TYPE_FULLSCAN, "shazam"))
             }
+            if (renameOnFix) renameAfterFix(item, Tagger.readCurrent(item.file))
             item.update { status = SongStatus.Done; message = S.fullScanDone.format(result.segments.size) }
             clearRejected(item)
             ShazamRateLimiter.release()
@@ -591,11 +597,110 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
         }
     }
 
-    private fun writeFix(item: SongItem, info: TrackInfo) {
+    internal fun writeFix(item: SongItem, info: TrackInfo) {
         val stripper = if (stripAds) AdStripper(adRules) else null
-        writeSafely(item) { work ->
-            Tagger.write(work, info, options().copy(marker = FixMarker.now(APP_VERSION, FixMarker.TYPE_TAG, info.source)))
-            if (stripper != null) runCatching { Tagger.cleanAds(work, stripper) }
+        synchronized(renameLock) {
+            writeSafely(item) { work ->
+                Tagger.write(work, info, options().copy(marker = FixMarker.now(APP_VERSION, FixMarker.TYPE_TAG, info.source)))
+                if (stripper != null) runCatching { Tagger.cleanAds(work, stripper) }
+            }
+            if (renameOnFix) renameAfterFix(item, info)
+        }
+    }
+
+    private val renameLock = Any()
+    private var renamePlaylistCache: List<File> = emptyList()
+    private var renamePlaylistCacheTime = 0L
+    private var renamePlaylistRoots: List<String> = emptyList()
+
+    /** The tags are already saved. A rename failure is reported without undoing or failing the Fix. */
+    internal fun renameAfterFix(item: SongItem, info: TrackInfo) = synchronized(renameLock) {
+        val old = item.file
+        var new = old
+        try {
+            val tags = Tagger.readCurrent(old)
+            val title = tags.title ?: info.title
+            val artist = if (tags.title != null) tags.artist else info.artist
+            val dir = old.absoluteFile.parentFile ?: error("no parent folder")
+            val names = dir.list()?.toList() ?: error("cannot read folder")
+            val target = ir.musictag.core.FileRename.targetName(old.name, artist, title, names) ?: return@synchronized
+            new = try {
+                ir.musictag.core.FileRename.perform(old, target)
+            } catch (e: ir.musictag.core.FileRename.PartialRenameException) {
+                e.actual
+            }
+        } catch (e: Exception) {
+            System.err.println("Fixed ${old.name}, but could not rename it: $e")
+            onUi { toast(S.renameOnFixFailed(old.name)) }
+            return@synchronized
+        }
+        val renamed = new
+        var failedPlaylists = 0
+        try {
+            val roots = (folders.toList() + listOfNotNull(playlists.folder()?.absolutePath) +
+                listOf(old.absoluteFile.parent!!)).distinct()
+            val now = System.currentTimeMillis()
+            if (roots != renamePlaylistRoots || now - renamePlaylistCacheTime > 30_000) {
+                val found = LinkedHashSet<File>()
+                fun walk(f: File, depth: Int) {
+                    if (depth > 12 || f.name.startsWith(".")) return
+                    if (f.isDirectory) f.listFiles()?.forEach { walk(it, depth + 1) }
+                    else if (f.extension.lowercase() in ir.musictag.core.Playlists.extensions) found.add(f.canonicalFile)
+                }
+                roots.forEach { walk(File(it), 0) }
+                renamePlaylistCache = found.toList()
+                renamePlaylistRoots = roots
+                renamePlaylistCacheTime = now
+            }
+            val all = (renamePlaylistCache + onUiList { playlists.lists.map { it.file } }).distinctBy { it.canonicalPath }
+            for (pl in all) {
+                if (!pl.isFile) continue
+                try {
+                    ir.musictag.core.FileRename.updatePlaylistFile(pl, old.absolutePath, renamed.absolutePath)
+                } catch (e: Exception) {
+                    failedPlaylists++
+                    System.err.println("Could not update playlist ${pl.path}: $e")
+                }
+            }
+        } catch (e: Exception) {
+            failedPlaylists++
+            System.err.println("Could not update playlists: $e")
+        }
+        val playlistFailures = failedPlaylists
+        onUi {
+            item.file = renamed
+            item.version++
+            songs.filter { it !== item && it.file.absolutePath == old.absolutePath }.forEach { it.file = renamed }
+            player.onSongRenamed(old, item)
+            refreshPlaylistsAfterRename(old, renamed)
+            if (playlistFailures > 0) toast(S.renamePlaylistsFailed(playlistFailures))
+        }
+    }
+
+    private fun <T> onUiList(block: () -> List<T>): List<T> {
+        var out: List<T> = emptyList()
+        onUi { out = block() }
+        return out
+    }
+
+    private fun refreshPlaylistsAfterRename(old: File, renamed: File) {
+        val oldResolved = runCatching { File(old.absoluteFile.parentFile.canonicalFile, old.name).path }.getOrDefault(old.path)
+        fun affected(v: PlaylistView, e: ir.musictag.core.Playlists.Entry): Boolean {
+            if (e.isStream) return false
+            return e.candidates.any { c ->
+                c == old.absolutePath || c == oldResolved || runCatching {
+                    val f = File(c)
+                    File(f.parentFile.canonicalFile, f.name).path == oldResolved
+                }.getOrDefault(false)
+            }
+        }
+        playlists.lists = playlists.lists.map { v ->
+            if (v.entries.none { affected(v, it) }) v else {
+                val entries = runCatching {
+                    ir.musictag.core.Playlists.parse(v.file.readBytes(), v.file.name, v.file.parentFile.absolutePath)
+                }.getOrNull()
+                if (entries != null && entries.size == v.entries.size) PlaylistView(v.file, entries, v.songIds) else v
+            }
         }
     }
 
