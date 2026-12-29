@@ -343,6 +343,10 @@ fun NowPlayingScreen() {
         onToggle = { Playback.togglePlay(ctx) },
         onPrevious = { Playback.previous() },
         onNext = { Playback.next() },
+        shuffle = Playback.shuffle.value,
+        repeatMode = Playback.repeatMode.value,
+        onShuffle = { Playback.toggleShuffle() },
+        onRepeat = { Playback.cycleRepeat() },
         onSeek = { Playback.seek(it) },
         onSeekAndPlay = { Playback.seekAndPlay(ctx, PlaybackLyrics.seekPosition(it, vm.lyricsOffsetMs.value)) },
     )
@@ -483,6 +487,10 @@ fun NowPlayingContent(
     sleepLabel: String? = null,
     onSleep: (() -> Unit)? = null,
     onEqualizer: (() -> Unit)? = null,
+    shuffle: Boolean = false,
+    repeatMode: Int = androidx.media3.common.Player.REPEAT_MODE_OFF,
+    onShuffle: () -> Unit = {},
+    onRepeat: () -> Unit = {},
 ) {
     val accent = Color(palette.accent)
     Box(modifier.fillMaxSize().sharedPlayer("np-container", bounds = true).background(Color.Black)) {
@@ -598,6 +606,10 @@ fun NowPlayingContent(
                 onNext = onNext,
                 onSeek = onSeek,
                 palette = palette,
+                shuffle = shuffle,
+                repeatMode = repeatMode,
+                onShuffle = onShuffle,
+                onRepeat = onRepeat,
             )
         }
     }
@@ -1008,6 +1020,10 @@ private fun NowPlayingPlayerCard(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     palette: ir.musictag.core.CoverPalette.Colors = ir.musictag.core.CoverPalette.fallback,
+    shuffle: Boolean = false,
+    repeatMode: Int = androidx.media3.common.Player.REPEAT_MODE_OFF,
+    onShuffle: () -> Unit = {},
+    onRepeat: () -> Unit = {},
 ) {
     val accent = Color(palette.accent)
     val onAccent = Color(palette.onAccent)
@@ -1062,18 +1078,19 @@ private fun NowPlayingPlayerCard(
             }
             Spacer(Modifier.height(8.dp))
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                // Media controls keep the same left-to-right order in Persian and English.
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    ShuffleButton(shuffle, onShuffle)
                     IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
                         Icon(
                             PlayerIcons.SkipPrevious, stringResource(R.string.player_prev),
                             tint = Color.White, modifier = Modifier.size(36.dp),
                         )
                     }
-                    Spacer(Modifier.width(16.dp))
                     Box(
                         Modifier
                             .size(56.dp)
@@ -1090,13 +1107,13 @@ private fun NowPlayingPlayerCard(
                             modifier = Modifier.size(32.dp),
                         )
                     }
-                    Spacer(Modifier.width(16.dp))
                     IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
                         Icon(
                             PlayerIcons.SkipNext, stringResource(R.string.player_next),
                             tint = Color.White, modifier = Modifier.size(36.dp),
                         )
                     }
+                    RepeatButton(repeatMode, onRepeat)
                 }
                 Spacer(Modifier.height(4.dp))
                 var dragging by remember { mutableStateOf(false) }

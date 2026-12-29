@@ -11,6 +11,16 @@ import androidx.media3.common.Player
 object QueueSwap {
     /** Replaces the current item with [item] and seeks back to [positionMs]. Returns the index that was replaced. */
     fun replaceCurrent(player: Player, item: MediaItem, positionMs: Long): Int {
+        // Read the live player state so a toggle made while a file is being written is kept.
+        val shuffle = player.shuffleModeEnabled
+        val repeat = player.repeatMode
+        val result = replaceCurrentItem(player, item, positionMs)
+        if (player.shuffleModeEnabled != shuffle) player.shuffleModeEnabled = shuffle
+        if (player.repeatMode != repeat) player.repeatMode = repeat
+        return result
+    }
+
+    private fun replaceCurrentItem(player: Player, item: MediaItem, positionMs: Long): Int {
         val idx = player.currentMediaItemIndex
         if (idx < 0 || idx >= player.mediaItemCount) {
             player.setMediaItem(item, positionMs)
@@ -25,6 +35,14 @@ object QueueSwap {
 
     /** Puts [item] back at [index] if that index still holds the same media id (not the current item). */
     fun restoreAt(player: Player, index: Int, item: MediaItem) {
+        val shuffle = player.shuffleModeEnabled
+        val repeat = player.repeatMode
+        restoreItemAt(player, index, item)
+        if (player.shuffleModeEnabled != shuffle) player.shuffleModeEnabled = shuffle
+        if (player.repeatMode != repeat) player.repeatMode = repeat
+    }
+
+    private fun restoreItemAt(player: Player, index: Int, item: MediaItem) {
         if (index < 0 || index >= player.mediaItemCount) return
         if (index == player.currentMediaItemIndex) return
         if (player.getMediaItemAt(index).mediaId != item.mediaId) return

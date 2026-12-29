@@ -353,6 +353,8 @@
     <string name="player_next">بعدی</string>
     <string name="player_prev">قبلی</string>
     <string name="player_shuffle">تصادفی</string>
+    <string name="player_shuffle_on">پخش تصادفی روشن</string>
+    <string name="player_shuffle_off">پخش تصادفی خاموش</string>
     <string name="player_repeat">تکرار</string>
     <string name="player_repeat_off">بدون تکرار</string>
     <string name="player_repeat_all">تکرار همه</string>

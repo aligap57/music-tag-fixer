@@ -221,20 +221,15 @@ object Playback {
     }
 
     fun toggleShuffle() {
-        val c = controller ?: return
-        c.shuffleModeEnabled = !c.shuffleModeEnabled
-        shuffle.value = c.shuffleModeEnabled
+        val c = controller
+        if (c != null && c.isConnected) shuffle.value = PlaybackModes.toggleShuffle(c)
+        else shuffle.value = !shuffle.value
     }
 
     fun cycleRepeat() {
-        val c = controller ?: return
-        val next = when (c.repeatMode) {
-            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-            else -> Player.REPEAT_MODE_OFF
-        }
-        c.repeatMode = next
-        repeatMode.value = next
+        val c = controller
+        if (c != null && c.isConnected) repeatMode.value = PlaybackModes.cycleRepeat(c)
+        else repeatMode.value = PlaybackModes.nextRepeat(repeatMode.value)
     }
 
     /** Starts (or replaces) the sleep timer. The volume fades out at the end, then playback pauses and the volume is restored. */
