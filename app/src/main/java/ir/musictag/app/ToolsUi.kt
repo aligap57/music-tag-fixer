@@ -47,6 +47,12 @@ fun LibraryToolsScreen(vm: MainViewModel) {
                     navigationIcon = { IconButton(onClick = { vm.stopTools(); vm.libraryToolsOpen.value = false }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.playlist_back)) } },
                     title = { Text(stringResource(R.string.library_tools), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    actions = {
+                        TextButton(onClick = { vm.askRenameFromTags(vm.songs.value) },
+                            enabled = vm.songs.value.isNotEmpty() && !busy && !vm.renameTagsRunning.value) {
+                            Text(stringResource(R.string.rename_tags), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
                     colors = appBarColors(), windowInsets = WindowInsets.statusBars,
                 )
             },

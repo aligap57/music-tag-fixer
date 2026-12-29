@@ -312,6 +312,27 @@ object S {
     val layoutContinuation get() = t("Next line", "خط بعد")
     val layoutInline get() = t("Same line ( / )", "همون خط ( / )")
     val layoutDuplicate get() = t("Same timestamp", "با همون زمان")
+    val renameTags get() = t("Rename from tags", "تغییر نام از روی تگ‌ها")
+    val renameTagsVisible get() = t("Rename all shown files from tags", "تغییر نام آهنگ‌های نمایش‌داده‌شده از روی تگ‌ها")
+    val renameTagsSelected get() = t("Rename selected songs", "تغییر نام آهنگ‌های انتخاب‌شده")
+    val renameTagsSub get() = t("Rename files to Artist - Title using their existing tags and update playlists", "تغییر نام فایل‌ها به خواننده - عنوان با تگ‌های فعلی و به‌روزرسانی پلی‌لیست‌ها")
+    val renameTagsAction get() = t("Rename", "تغییر نام")
+    val renameTagsBusy get() = t("Wait for the current job to finish, then try again.", "صبر کنید کار فعلی تمام شود، بعد دوباره تلاش کنید.")
+    private fun renameNumber(n: Int): String = if (I18n.lang == Lang.FA) n.toString().map { '۰' + (it - '0') }.joinToString("") else n.toString()
+    fun renameTagsConfirm(n: Int) = t(
+        "Songs to check: " + n + ". Files will be renamed to Artist - Title using their existing tags, and playlists will be updated.",
+        "تعداد آهنگ‌های مورد بررسی: " + renameNumber(n) + ". نام فایل‌ها با استفاده از تگ‌های فعلی به «خواننده - عنوان» تغییر می‌کند و پلی‌لیست‌ها به‌روزرسانی می‌شوند.")
+    fun renameTagsProgress(done: Int, total: Int) = t("Checking and renaming files: " + done + " / " + total,
+        "بررسی و تغییر نام فایل‌ها: " + renameNumber(done) + " از " + renameNumber(total))
+    fun renameTagsSummary(s: ir.musictag.core.FileRename.Summary): String {
+        val parts = mutableListOf(
+            t(s.renamed.toString() + " files renamed", renameNumber(s.renamed) + " فایل تغییر نام یافت"),
+            t(s.alreadyMatching.toString() + " already correctly named", renameNumber(s.alreadyMatching) + " مورد از قبل درست بود"))
+        if (s.skipped > 0) parts.add(t(s.skipped.toString() + " skipped (no title)", renameNumber(s.skipped) + " مورد بدون عنوان رد شد"))
+        if (s.failed > 0) parts.add(t(s.failed.toString() + " failed to rename", "تغییر نام " + renameNumber(s.failed) + " فایل ناموفق بود"))
+        return parts.joinToString(t(", ", "، "))
+    }
+
     val renameOnFix get() = t("Rename file on Fix", "تغییر نام فایل هنگام اصلاح")
     val renameOnFixSub get() = t("Rename to Artist - Title and update playlists and the playback queue", "تغییر نام به خواننده - عنوان و به‌روزرسانی پلی‌لیست‌ها و صف پخش")
     fun renameOnFixFailed(name: String) = t("Tags were fixed, but $name could not be renamed", "اطلاعات اصلاح شد، اما نام $name تغییر نکرد")

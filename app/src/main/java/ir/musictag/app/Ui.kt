@@ -151,6 +151,11 @@ fun MainScreen(vm: MainViewModel) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.library_tools)) },
                                 leadingIcon = { Icon(AppIcons.Tools, null, Modifier.size(IconSize.Medium)) },
                                 onClick = { topMenu = false; vm.libraryToolsOpen.value = true })
+                            val renameTagTargets = (if (inQueueTab) waitingSongs else visible).distinctBy { it.id }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.rename_tags_n, renameTagTargets.size)) },
+                                leadingIcon = { Icon(Icons.Default.Edit, null, Modifier.size(IconSize.Medium)) },
+                                enabled = renameTagTargets.isNotEmpty() && !running && !lyricsRunning && !vm.adCleanRunning.value && !vm.renameTagsRunning.value,
+                                onClick = { topMenu = false; vm.askRenameFromTags(renameTagTargets) })
                             DropdownMenuItem(text = { Text(stringResource(R.string.clean_ads_n, cleanTargets.size)) },
                                 leadingIcon = { Icon(AppIcons.Magic, null, Modifier.size(IconSize.Medium)) },
                                 enabled = cleanTargets.isNotEmpty() && !running && !lyricsRunning && !vm.adCleanRunning.value,
@@ -357,6 +362,12 @@ fun MainScreen(vm: MainViewModel) {
                                         enabled = selectedSongs.isNotEmpty(),
                                     )
                                     HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.rename_tags_n, selectedSongs.size)) },
+                                        leadingIcon = { Icon(Icons.Default.Edit, null, Modifier.size(IconSize.Medium)) },
+                                        onClick = { lyricsMenu = false; vm.askRenameFromTags(selectedSongs, selected = true) },
+                                        enabled = selectedSongs.isNotEmpty() && !running && !lyricsRunning && !vm.adCleanRunning.value && !vm.renameTagsRunning.value,
+                                    )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.add_to_playlist_n, selectedSongs.size)) },
                                         leadingIcon = { Icon(AppIcons.PlaylistAdd, null, Modifier.size(IconSize.Medium)) },

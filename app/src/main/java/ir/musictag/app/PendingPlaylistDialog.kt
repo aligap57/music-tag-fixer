@@ -76,7 +76,7 @@ fun PendingPlaylistDialog(vm: MainViewModel) {
 
     LaunchedEffect(count) { if (count == 0) { dismissedAt = 0; needFolder = false } }
 
-    if (count > 0 && !vm.running.value && !vm.reviewBusy.value && dismissedAt != count && vm.permissionRequest.value == null) {
+    if (count > 0 && !vm.running.value && !vm.renameTagsRunning.value && !vm.reviewBusy.value && dismissedAt != count && vm.permissionRequest.value == null) {
         AlertDialog(
             onDismissRequest = { if (!busy) dismissedAt = count },
             title = { Text(stringResource(R.string.rename_playlists_title)) },

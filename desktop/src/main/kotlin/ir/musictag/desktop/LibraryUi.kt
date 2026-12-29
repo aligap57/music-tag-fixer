@@ -103,6 +103,7 @@ private fun LibraryHeader(model: AppModel) {
             Spacer(Modifier.weight(1f))
             if (selected.isNotEmpty()) {
                 Text(S.selectedCount.format(selected.size), style = MaterialTheme.typography.labelLarge, color = c.primary)
+                TextButton(onClick = { model.askRenameFromTags(selected) }, enabled = !model.renameTagsBlocked) { Text(S.renameTags) }
                 TextButton(onClick = { model.clearSelection() }) { Text(S.clearSelection) }
             }
         }
@@ -131,6 +132,11 @@ private fun LibraryMenu(model: AppModel, selected: List<SongItem>) {
             DropdownMenuItem(text = { Text(S.newPlaylistFromSelection) }, enabled = selected.isNotEmpty(), onClick = { open = false; newPl = true })
             HorizontalDivider()
             DropdownMenuItem(text = { Text(S.fullScanSelected) }, enabled = selected.isNotEmpty() && !model.running, onClick = { open = false; model.fix(selected, fullScan = true) })
+            val allVisible = model.visibleSongs()
+            if (selected.isNotEmpty()) DropdownMenuItem(text = { Text(S.renameTags + " (" + selected.size + ")") },
+                enabled = !model.renameTagsBlocked, onClick = { open = false; model.askRenameFromTags(selected) })
+            DropdownMenuItem(text = { Text((if (selected.isNotEmpty()) S.renameTagsVisible else S.renameTags) + " (" + allVisible.size + ")") },
+                enabled = allVisible.isNotEmpty() && !model.renameTagsBlocked, onClick = { open = false; model.askRenameFromTags(allVisible) })
             DropdownMenuItem(text = { Text(S.cleanAdsIn.format(targets.size)) }, enabled = targets.isNotEmpty(), onClick = { open = false; model.cleanAds(targets) })
             HorizontalDivider()
             DropdownMenuItem(text = { Text(S.selectAllVisible) }, onClick = { open = false; model.selectAll(model.visibleSongs()) })

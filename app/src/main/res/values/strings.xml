@@ -588,4 +588,15 @@
     <string name="rename_playlists_update">Update</string>
     <string name="rename_playlists_choose">Choose folder</string>
     <string name="rename_playlists_later">Later</string>
+    <string name="rename_tags">Rename from tags</string>
+    <string name="rename_tags_n">Rename from tags (%1$d)</string>
+    <string name="rename_tags_confirm">Songs to check: %1$d. Files will be renamed to Artist - Title using their existing tags, and playlists will be updated.</string>
+    <string name="rename_tags_action">Rename</string>
+    <string name="rename_tags_progress">Checking and renaming files: %1$d / %2$d</string>
+    <string name="rename_tags_renamed">%1$s files renamed</string>
+    <string name="rename_tags_matching">%1$s already correctly named</string>
+    <string name="rename_tags_skipped">%1$s skipped (no title)</string>
+    <string name="rename_tags_failed">%1$s failed to rename</string>
+    <string name="rename_tags_stopped">Renaming stopped</string>
+    <string name="rename_tags_error">Could not complete renaming</string>
 </resources>

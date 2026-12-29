@@ -1321,7 +1321,7 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
     fun fix(targets: List<Song>, fullScan: Boolean = false, anyway: Boolean = false) {
         // While a batch runs (or is paused) every Fix action adds to its queue instead.
         if (running.value) { addToQueue(targets, fullScan, anyway); return }
-        if (preparing || targets.isEmpty() || legacyBusy.value) return
+        if (preparing || targets.isEmpty() || legacyBusy.value || renameTagsRunning.value) return
         preparing = true
         viewModelScope.launch {
             try {
@@ -1342,6 +1342,84 @@ class MainViewModel(app: Application, savedState: androidx.lifecycle.SavedStateH
                 BatchService.start(ctx)
             } finally {
                 preparing = false
+            }
+        }
+    }
+
+
+    // ---- 1.56: rename from existing tags ----
+    val renameTagsConfirm = mutableStateOf<List<Song>?>(null)
+    private var renameTagsFromSelection = false
+    val renameTagsRunning = mutableStateOf(false)
+    val renameTagsProgress = mutableStateOf(0 to 0)
+    val renameTagsAwaitingPermission = mutableStateOf(false)
+    @Volatile private var renameTagsStop = false
+
+    fun renameTagsBlocked(): Boolean =
+        renameTagsRunning.value || backgroundJobRunning() || preparing || legacyBusy.value || reviewBusy.value ||
+            adCleanRunning.value || playlistBusy.value || permissionRequest.value != null
+
+    private fun renameTagsToast(text: String) {
+        android.widget.Toast.makeText(getApplication<Application>(), text, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    fun askRenameFromTags(targets: List<Song>, selected: Boolean = false) {
+        val list = targets.distinctBy { it.id }.toList()
+        if (list.isEmpty()) return
+        if (renameTagsBlocked()) {
+            renameTagsToast(Notifications.localized(getApplication<Application>()).getString(R.string.msg_lyrics_convert_busy))
+            return
+        }
+        renameTagsFromSelection = selected
+        renameTagsConfirm.value = list
+    }
+
+    fun stopRenameFromTags() { renameTagsStop = true }
+
+    fun confirmRenameFromTags() {
+        val targets = renameTagsConfirm.value ?: return
+        renameTagsConfirm.value = null
+        val ctx = getApplication<Application>()
+        val res = Notifications.localized(ctx)
+        if (renameTagsBlocked()) {
+            renameTagsToast(res.getString(R.string.msg_lyrics_convert_busy))
+            return
+        }
+        val selected = renameTagsFromSelection
+        renameTagsStop = false
+        renameTagsProgress.value = 0 to targets.size
+        renameTagsRunning.value = true
+        viewModelScope.launch {
+            try {
+                val result = FixRename.renameFromTagsWithRetry(ctx, targets,
+                    onProgress = { done, total ->
+                        if (renameTagsStop) throw kotlinx.coroutines.CancellationException("rename stopped")
+                        if (done == total || done % 5 == 0) renameTagsProgress.value = done to total
+                    },
+                    requestRetry = if (Build.VERSION.SDK_INT >= 30) { failedSongs ->
+                        val need = failedSongs.filter {
+                            ctx.checkUriPermission(it.uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                        }
+                        if (need.isEmpty()) false else {
+                            renameTagsAwaitingPermission.value = true
+                            try { ensureWriteConsent(need) }
+                            finally { renameTagsAwaitingPermission.value = false }
+                        }
+                    } else null)
+                if (selected) browse.deselect(targets.map { it.id })
+                renameTagsToast(renameTagsSummary(res, result))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (renameTagsStop) renameTagsToast(res.getString(R.string.rename_tags_stopped))
+                else throw e
+            } catch (e: Exception) {
+                android.util.Log.w("MusicTagFixer", "rename from tags", e)
+                renameTagsToast(res.getString(R.string.rename_tags_error))
+            } finally {
+                renameTagsRunning.value = false
+                renameTagsAwaitingPermission.value = false
+                loadPlaylists(force = true)
+                loadPlayerLists(force = true)
             }
         }
     }

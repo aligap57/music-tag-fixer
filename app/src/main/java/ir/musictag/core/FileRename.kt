@@ -10,6 +10,9 @@ import java.util.UUID
 
 /** Shared Android / desktop filename generation and safe renaming after a successful Fix. */
 object FileRename {
+    data class Summary(val renamed: Int = 0, val alreadyMatching: Int = 0, val skipped: Int = 0, val failed: Int = 0)
+
+
     const val MAX_CHARS = 180
     // Leave room under the usual 255-byte limit for collision suffixes, the extension and desktop working copies.
     private const val MAX_BYTES = 200

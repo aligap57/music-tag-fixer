@@ -587,4 +587,15 @@
     <string name="rename_playlists_update">به‌روزرسانی</string>
     <string name="rename_playlists_choose">انتخاب پوشه</string>
     <string name="rename_playlists_later">بعداً</string>
+    <string name="rename_tags">تغییر نام از روی تگ‌ها</string>
+    <string name="rename_tags_n">تغییر نام از روی تگ‌ها (%1$d)</string>
+    <string name="rename_tags_confirm">تعداد آهنگ‌های مورد بررسی: %1$d. نام فایل‌ها با استفاده از تگ‌های فعلی به «خواننده - عنوان» تغییر می‌کند و پلی‌لیست‌ها به‌روزرسانی می‌شوند.</string>
+    <string name="rename_tags_action">تغییر نام</string>
+    <string name="rename_tags_progress">بررسی و تغییر نام فایل‌ها: %1$d از %2$d</string>
+    <string name="rename_tags_renamed">%1$s فایل تغییر نام یافت</string>
+    <string name="rename_tags_matching">%1$s مورد از قبل درست بود</string>
+    <string name="rename_tags_skipped">%1$s مورد بدون عنوان رد شد</string>
+    <string name="rename_tags_failed">تغییر نام %1$s فایل ناموفق بود</string>
+    <string name="rename_tags_stopped">تغییر نام متوقف شد</string>
+    <string name="rename_tags_error">تغییر نام کامل نشد</string>
 </resources>

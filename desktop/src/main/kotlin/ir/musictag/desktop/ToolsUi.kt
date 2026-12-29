@@ -32,6 +32,22 @@ fun ToolsScreen(model: AppModel) {
                 TextButton(onClick = { model.stopTools() }) { Text(S.stop) }
             }
         }
+        Spacer(Modifier.height(12.dp))
+        SettingsCard(S.renameTags) {
+            Text(S.renameTagsSub, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                val selected = model.selectedSongs()
+                val visible = model.visibleSongs()
+                Button(enabled = !model.renameTagsBlocked && visible.isNotEmpty(),
+                    onClick = { model.askRenameFromTags(visible) }) {
+                    Text(S.renameTags + " (" + visible.size + ")")
+                }
+                if (selected.isNotEmpty()) OutlinedButton(enabled = !model.renameTagsBlocked,
+                    onClick = { model.askRenameFromTags(selected) }) {
+                    Text(S.renameTagsSelected + " (" + selected.size + ")")
+                }
+            }
+        }
         SettingsCard(S.duplicates) {
             Text(S.duplicatesSub, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {

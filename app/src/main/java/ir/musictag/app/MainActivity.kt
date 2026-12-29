@@ -94,6 +94,7 @@ class MainActivity : AppCompatActivity() {
                 if (!hasPermission) PermissionScreen { requestPermissions() }
                 else {
                     AppShell(vm)
+                    RenameFromTagsDialog(vm)
                     PendingPlaylistDialog(vm)
                 }
             }

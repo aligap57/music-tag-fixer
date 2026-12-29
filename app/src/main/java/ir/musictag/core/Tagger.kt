@@ -39,6 +39,13 @@ object Tagger {
             coverData = runCatching { tag?.firstArtwork?.binaryData }.getOrNull())
     } catch (e: Exception) { TrackInfo() }
 
+    /** Only the title and artist, for renaming files locally. */
+    fun readNames(file: File): Pair<String?, String?> = try {
+        val tag = AudioFileIO.read(file).tag
+        fun f(k: FieldKey) = runCatching { tag?.getFirst(k) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        f(FieldKey.TITLE) to f(FieldKey.ARTIST)
+    } catch (e: Exception) { null to null }
+
     /** Current lyrics field (USLT for mp3, LYRICS for m4a / flac), or null. */
     fun readLyrics(file: File): String? = try {
         val audio = AudioFileIO.read(file)

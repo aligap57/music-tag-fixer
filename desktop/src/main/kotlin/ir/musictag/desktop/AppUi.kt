@@ -72,6 +72,7 @@ fun App(model: AppModel, window: java.awt.Window) {
             }
         }
     }
+    RenameFromTagsDialog(model)
     model.error?.let { ErrorDialog(it) { model.error = null } }
 }
 

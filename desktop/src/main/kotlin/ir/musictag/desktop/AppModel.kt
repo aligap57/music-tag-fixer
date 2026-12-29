@@ -367,7 +367,7 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
     fun fixAllTargets(): List<SongItem> = songs.filter { it.missingInfo && !it.fixed && !it.rejected && it.status != SongStatus.Review }
 
     fun fix(targets: List<SongItem>, fullScan: Boolean = false) {
-        if (running || targets.isEmpty()) return
+        if (running || renameTagsRunning || targets.isEmpty()) return
         val ffmpegProblem = Ffmpeg.selfCheck()
         if (ffmpegProblem != null) {
             error = ErrorInfo(ffmpegProblem, "")
@@ -612,45 +612,155 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
     private var renamePlaylistCache: List<File> = emptyList()
     private var renamePlaylistCacheTime = 0L
     private var renamePlaylistRoots: List<String> = emptyList()
+    private val renameManualDirs = HashSet<String>()
+    private var renamePartial = false
 
     /** The tags are already saved. A rename failure is reported without undoing or failing the Fix. */
-    internal fun renameAfterFix(item: SongItem, info: TrackInfo) = synchronized(renameLock) {
+    internal enum class RenameOutcome { RENAMED, MATCHING, MISSING, FAILED }
+
+    var renameTagsConfirm by mutableStateOf<List<SongItem>?>(null)
+    var renameTagsRunning by mutableStateOf(false)
+        private set
+    var renameTagsProgress by mutableStateOf(0 to 0)
+        private set
+    val renameTagsBlocked: Boolean get() = running || loading || toolsBusy || renameTagsRunning || songs.any { it.status.working }
+
+    fun askRenameFromTags(targets: List<SongItem>) {
+        if (targets.isEmpty()) return
+        if (renameTagsBlocked) { toast(S.renameTagsBusy); return }
+        renameTagsConfirm = targets.distinctBy { it.file.absolutePath }.toList()
+    }
+
+    fun confirmRenameFromTags() {
+        val targets = renameTagsConfirm ?: return
+        renameTagsConfirm = null
+        if (renameTagsBlocked) { toast(S.renameTagsBusy); return }
+        renameTagsRunning = true
+        renameTagsProgress = 0 to targets.size
+        scope.launch {
+            try {
+                val result = renameFromTags(targets) { done, total ->
+                    if (done == total || done % 10 == 0) onUi { renameTagsProgress = done to total }
+                }
+                toast(S.renameTagsSummary(result))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(S.renameTags, e)
+            } finally {
+                renameTagsRunning = false
+            }
+        }
+    }
+
+    /** Offline rename using the tags already stored in each file, independent of renameOnFix. */
+    suspend fun renameFromTags(targets: List<SongItem>, onProgress: (Int, Int) -> Unit = { _, _ -> }): ir.musictag.core.FileRename.Summary =
+        withContext(Dispatchers.IO) {
+            val list = targets.distinct()
+            var renamed = 0; var matching = 0; var skipped = 0; var failed = 0
+            synchronized(renameLock) {
+                renamePlaylistCacheTime = 0L
+                renamePlaylistCache = emptyList()
+                renamePlaylistRoots = emptyList()
+            }
+            onProgress(0, list.size)
+            for ((i, item) in list.withIndex()) {
+                kotlinx.coroutines.currentCoroutineContext().let {
+                    if (it[Job]?.isActive == false) throw kotlinx.coroutines.CancellationException()
+                }
+                when (synchronized(renameLock) { renameAfterFix(item, TrackInfo(), manual = true) }) {
+                    RenameOutcome.RENAMED -> renamed++
+                    RenameOutcome.MATCHING -> matching++
+                    RenameOutcome.MISSING -> skipped++
+                    RenameOutcome.FAILED -> failed++
+                }
+                onProgress(i + 1, list.size)
+            }
+            ir.musictag.core.FileRename.Summary(renamed, matching, skipped, failed)
+        }
+
+    internal fun renameAfterFix(item: SongItem, info: TrackInfo, manual: Boolean = false): RenameOutcome = synchronized(renameLock) {
         val old = item.file
         var new = old
+        renamePartial = false
         try {
-            val tags = Tagger.readCurrent(old)
-            val title = tags.title ?: info.title
-            val artist = if (tags.title != null) tags.artist else info.artist
+            val title: String?
+            val artist: String?
+            if (manual) {
+                if (!old.isFile) error("file does not exist")
+                val tags = Tagger.readNames(old)
+                title = tags.first?.takeIf { ir.musictag.core.FileRename.clean(it).isNotEmpty() }
+                artist = tags.second
+            } else {
+                val tags = Tagger.readCurrent(old)
+                title = tags.title ?: info.title
+                artist = if (tags.title != null) tags.artist else info.artist
+            }
+            val wanted = ir.musictag.core.FileRename.fileName(artist, title, old.name)
+            if (manual && wanted == null) return@synchronized RenameOutcome.MISSING
+            if (manual && wanted == old.name) return@synchronized RenameOutcome.MATCHING
             val dir = old.absoluteFile.parentFile ?: error("no parent folder")
             val names = dir.list()?.toList() ?: error("cannot read folder")
-            val target = ir.musictag.core.FileRename.targetName(old.name, artist, title, names) ?: return@synchronized
+            val target = ir.musictag.core.FileRename.targetName(old.name, artist, title, names)
+                ?: return@synchronized if (wanted == null) RenameOutcome.MISSING else RenameOutcome.MATCHING
             new = try {
                 ir.musictag.core.FileRename.perform(old, target)
             } catch (e: ir.musictag.core.FileRename.PartialRenameException) {
+                renamePartial = true
                 e.actual
             }
         } catch (e: Exception) {
             System.err.println("Fixed ${old.name}, but could not rename it: $e")
+            if (manual) return@synchronized RenameOutcome.FAILED
             onUi { toast(S.renameOnFixFailed(old.name)) }
-            return@synchronized
+            return@synchronized RenameOutcome.FAILED
         }
         val renamed = new
         var failedPlaylists = 0
         try {
-            val roots = (folders.toList() + listOfNotNull(playlists.folder()?.absolutePath) +
-                listOf(old.absoluteFile.parent!!)).distinct()
-            val now = System.currentTimeMillis()
-            if (roots != renamePlaylistRoots || now - renamePlaylistCacheTime > 30_000) {
-                val found = LinkedHashSet<File>()
-                fun walk(f: File, depth: Int) {
-                    if (depth > 12 || f.name.startsWith(".")) return
-                    if (f.isDirectory) f.listFiles()?.forEach { walk(it, depth + 1) }
-                    else if (f.extension.lowercase() in ir.musictag.core.Playlists.extensions) found.add(f.canonicalFile)
+            if (manual) {
+                val baseRoots = onUiList { folders.toList() } + listOfNotNull(playlists.folder()?.absolutePath)
+                val roots = baseRoots.distinct()
+                val now = System.currentTimeMillis()
+                fun scan(dir: File, found: MutableSet<File>) {
+                    fun walk(f: File, depth: Int) {
+                        if (depth > 12 || f.name.startsWith(".")) return
+                        if (f.isDirectory) f.listFiles()?.forEach { walk(it, depth + 1) }
+                        else if (f.extension.lowercase() in ir.musictag.core.Playlists.extensions) found.add(f.canonicalFile)
+                    }
+                    walk(dir, 0)
                 }
-                roots.forEach { walk(File(it), 0) }
+                val found = LinkedHashSet(renamePlaylistCache)
+                if (renamePlaylistCacheTime == 0L || roots != renamePlaylistRoots || now - renamePlaylistCacheTime > 30_000) {
+                    found.clear()
+                    roots.forEach { scan(File(it), found) }
+                    renamePlaylistRoots = roots
+                    renamePlaylistCacheTime = now
+                    renameManualDirs.clear()
+                }
+                val parent = old.absoluteFile.parentFile!!
+                if (renameManualDirs.add(parent.path)) {
+                    parent.listFiles()?.filter {
+                        it.isFile && it.extension.lowercase() in ir.musictag.core.Playlists.extensions
+                    }?.forEach { found.add(it.canonicalFile) }
+                }
                 renamePlaylistCache = found.toList()
-                renamePlaylistRoots = roots
-                renamePlaylistCacheTime = now
+            } else {
+                val roots = (folders.toList() + listOfNotNull(playlists.folder()?.absolutePath) +
+                    listOf(old.absoluteFile.parent!!)).distinct()
+                val now = System.currentTimeMillis()
+                if (roots != renamePlaylistRoots || now - renamePlaylistCacheTime > 30_000) {
+                    val found = LinkedHashSet<File>()
+                    fun walk(f: File, depth: Int) {
+                        if (depth > 12 || f.name.startsWith(".")) return
+                        if (f.isDirectory) f.listFiles()?.forEach { walk(it, depth + 1) }
+                        else if (f.extension.lowercase() in ir.musictag.core.Playlists.extensions) found.add(f.canonicalFile)
+                    }
+                    roots.forEach { walk(File(it), 0) }
+                    renamePlaylistCache = found.toList()
+                    renamePlaylistRoots = roots
+                    renamePlaylistCacheTime = now
+                }
             }
             val all = (renamePlaylistCache + onUiList { playlists.lists.map { it.file } }).distinctBy { it.canonicalPath }
             for (pl in all) {
@@ -675,6 +785,7 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
             refreshPlaylistsAfterRename(old, renamed)
             if (playlistFailures > 0) toast(S.renamePlaylistsFailed(playlistFailures))
         }
+        if (manual && renamePartial) RenameOutcome.FAILED else RenameOutcome.RENAMED
     }
 
     private fun <T> onUiList(block: () -> List<T>): List<T> {
