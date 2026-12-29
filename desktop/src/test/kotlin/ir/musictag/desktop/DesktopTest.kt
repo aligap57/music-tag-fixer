@@ -181,7 +181,7 @@ class ModelTest {
         try {
             CrashLog.write(IllegalStateException("boom"))
             val text = CrashLog.lastCrash().orEmpty()
-            assertTrue(text.contains("boom")); assertTrue(text.contains("1.2.0"))
+            assertTrue(text.contains("boom")); assertTrue(text.contains("1.2.1"))
         } finally { System.clearProperty("mtf.log.dir") }
     }
 }

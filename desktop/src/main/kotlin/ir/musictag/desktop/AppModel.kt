@@ -1046,7 +1046,7 @@ class AppModel(val settings: SettingsStore = SettingsStore()) {
     }
 
     companion object {
-        const val APP_VERSION = "1.2.0"
+        const val APP_VERSION = "1.2.1"
         // Held strongly: java.util.logging keeps loggers weakly, so a level set on a dropped one is lost.
         private val quietTagLogs: java.util.logging.Logger = java.util.logging.Logger.getLogger("org.jaudiotagger")
     }
